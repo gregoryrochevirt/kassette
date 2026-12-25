@@ -1,0 +1,2 @@
+# kassette: refresh the console banner when a DHCP lease is obtained (sourced by dhcpcd-run-hooks)
+case "$reason" in BOUND|REBOOT|RENEW|REBIND|STATIC) agetty --reload 2>/dev/null || true ;; esac

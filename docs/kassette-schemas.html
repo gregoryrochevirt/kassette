@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark"><title>kassette — schemas</title>
+<script>/* kassette — thème clair / sombre. Chargé dans <head> avant l'affichage (pas de flash) : réglage mémorisé
+   (auto / light / dark), « auto » suit prefers-color-scheme du système, en direct. */
+(function () {
+  'use strict';
+  var KEY = 'kassette-theme';
+  var mq = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+  function pref() {
+    try { var v = localStorage.getItem(KEY); return v === 'light' || v === 'dark' ? v : 'auto'; } catch (e) { return 'auto'; }
+  }
+  function apply() {
+    var p = pref();
+    var dark = p === 'dark' || (p === 'auto' && mq && mq.matches);
+    document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+  }
+  apply();
+  if (mq) {
+    if (mq.addEventListener) mq.addEventListener('change', apply); else if (mq.addListener) mq.addListener(apply);
+  }
+  window.addEventListener('storage', function (e) { if (e.key === KEY) apply(); });
+  window.KTheme = {
+    get: pref,
+    set: function (v) { try { localStorage.setItem(KEY, v); } catch (e) { /* stockage refusé : réglage non mémorisé */ } apply(); }
+  };
+})();
+</script>
+<style>
+:root{--ks-bg:#f3f6f8;--ks-panel:#ffffff;--ks-panel2:#eef4f8;--ks-line:#8fa3b1;--ks-fg:#17242b;--ks-fg2:#3d4f5b;--ks-accent:#0b74b0;--ks-slot:#e4ebf0;--ks-tape:#fdfdfd;--ks-ok:#2e7d1e;--ks-warn:#9a5b00;color-scheme:light} :root[data-theme="dark"]{--ks-bg:#17242b;--ks-panel:#21333b;--ks-panel2:#1b2a31;--ks-line:#6b7f8d;--ks-fg:#e9ecef;--ks-fg2:#c5d0d8;--ks-accent:#4aaed9;--ks-slot:#2a3f49;--ks-tape:#e9ecef;--ks-ok:#7cc142;--ks-warn:#f0a03c;color-scheme:dark}
+@media (prefers-color-scheme: dark){:root:not([data-theme]){--ks-bg:#17242b;--ks-panel:#21333b;--ks-panel2:#1b2a31;--ks-line:#6b7f8d;--ks-fg:#e9ecef;--ks-fg2:#c5d0d8;--ks-accent:#4aaed9;--ks-slot:#2a3f49;--ks-tape:#e9ecef;--ks-ok:#7cc142;--ks-warn:#f0a03c}}
+body{margin:0;padding:20px 28px;background:var(--ks-bg);color:var(--ks-fg);font-family:"Segoe UI","Noto Sans",Roboto,Arial,sans-serif;font-size:15px}
+h1{font-weight:300} h2{font-weight:400} .schema svg{width:100%;height:auto;max-width:1100px}
+.bar{display:flex;gap:16px;align-items:center;flex-wrap:wrap} label{font-size:14px}
+select{font:inherit;font-size:14px;background:var(--ks-panel);color:var(--ks-fg);border:1px solid var(--ks-line);padding:4px 8px;border-radius:3px}
+text{font-family:"Segoe UI","Noto Sans",Roboto,Arial,sans-serif}
+
+.ks-bg{fill:var(--ks-bg)} .ks-box{fill:var(--ks-panel);stroke:var(--ks-line);stroke-width:1.5}
+.ks-app{fill:var(--ks-panel2);stroke:var(--ks-accent);stroke-width:2}
+.ks-layer{fill:var(--ks-panel);stroke:var(--ks-line);stroke-width:1}
+.ks-hot{fill:var(--ks-panel);stroke:var(--ks-accent);stroke-width:1.5}
+.ks-t{fill:var(--ks-fg);font-size:14px} .ks-s{fill:var(--ks-fg2);font-size:13px} .ks-h{fill:var(--ks-fg);font-size:16px;font-weight:600}
+.ks-m{fill:var(--ks-fg);font-size:12.5px;font-family:ui-monospace,Menlo,Consolas,monospace}
+.ks-a{fill:var(--ks-accent);font-size:13px;font-weight:600}
+.ks-l{stroke:var(--ks-accent);stroke-width:2.5;fill:none} .ks-l2{stroke:var(--ks-fg2);stroke-width:1.5;fill:none;stroke-dasharray:5 4}
+.ks-arrow{fill:var(--ks-accent)} .ks-slot{fill:var(--ks-slot);stroke:var(--ks-line);stroke-width:1}
+.ks-tape{fill:var(--ks-tape);stroke:#2a7ab0;stroke-width:1} .ks-led{fill:#4cc33a} .ks-off{fill:var(--ks-line)}
+.ks-ok{fill:var(--ks-ok);font-size:13px;font-weight:600} .ks-warn{fill:var(--ks-warn);font-size:13px;font-weight:600}
+
+</style></head><body>
+<h1>kassette</h1>
+<div class="bar">
+<label><span data-fr="Langue" data-en="Language">Language</span>
+<select id="lang"><option value="en">English</option><option value="fr">Français</option></select></label>
+<label><span data-fr="Thème" data-en="Theme">Theme</span>
+<select id="theme"><option value="auto" data-fr="Auto (système)" data-en="Auto (system)">Auto (system)</option>
+<option value="light" data-fr="Clair" data-en="Light">Light</option><option value="dark" data-fr="Sombre" data-en="Dark">Dark</option></select></label>
+</div>
+<section><h2 data-fr="Architecture de l&#x27;appliance" data-en="Appliance architecture">Appliance architecture</h2><div class="schema"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 600" role="img" class="ks-schema" aria-label="kassette architecture">
+<rect class="ks-bg" width="1100" height="600"/>
+<rect class="ks-box" x="20" y="30" width="270" height="88" rx="4"/>
+<text x="36" y="58" class="ks-h" data-fr="Navigateur de l&#x27;administrateur" data-en="Administrator&#x27;s browser">Administrator&#x27;s browser</text>
+<text x="36" y="82" class="ks-s" data-fr="interface web HTTPS, FR / EN" data-en="HTTPS web interface, FR / EN">HTTPS web interface, FR / EN</text>
+<text x="36" y="104" class="ks-m" data-k="url" data-fr="https://192.0.2.10/" data-en="https://192.0.2.10/">https://192.0.2.10/</text>
+<rect class="ks-box" x="20" y="200" width="270" height="300" rx="4"/>
+<text x="36" y="228" class="ks-h" data-fr="Logiciels de sauvegarde" data-en="Backup software">Backup software</text>
+<text x="36" y="252" class="ks-ok" data-fr="testés : Veeam B&amp;R 13, Bareos 26" data-en="tested: Veeam B&amp;R 13, Bareos 26">tested: Veeam B&amp;R 13, Bareos 26</text>
+<text x="36" y="274" class="ks-s" data-fr="prévu : kastel (fonction bande)" data-en="planned: kastel (tape support)">planned: kastel (tape support)</text>
+<text x="36" y="294" class="ks-s" data-fr="pilote SCSI standard : Bacula," data-en="standard SCSI driver: Bacula,">standard SCSI driver: Bacula,</text>
+<text x="36" y="312" class="ks-s" data-fr="Commvault…" data-en="Commvault…">Commvault…</text>
+<text x="36" y="340" class="ks-t" data-k="ini" data-fr="Initiateurs autorisés : 2" data-en="Allowed initiators: 2">Allowed initiators: 2</text>
+<text x="36" y="364" class="ks-ok" data-k="sess" data-fr="Sessions ouvertes : 1" data-en="Open sessions: 1">Open sessions: 1</text>
+<text x="36" y="390" class="ks-m" data-k="iqn0" data-fr="iqn.1993-08.org.debian:01:client" data-en="iqn.1993-08.org.debian:01:client">iqn.1993-08.org.debian:01:client</text>
+<text x="36" y="410" class="ks-m" data-k="iqn1" data-fr="iqn.1991-05.com.microsoft:veeam" data-en="iqn.1991-05.com.microsoft:veeam">iqn.1991-05.com.microsoft:veeam</text>
+<text x="36" y="430" class="ks-m" data-k="iqn2" data-fr="" data-en=""></text>
+<text x="36" y="450" class="ks-m" data-k="iqn3" data-fr="" data-en=""></text>
+<text x="36" y="472" class="ks-s" data-fr="pilotes : st / sg (Linux)," data-en="drivers: st / sg (Linux),">drivers: st / sg (Linux),</text>
+<text x="36" y="490" class="ks-s" data-fr="IBM ou SCSI natif (Windows)" data-en="IBM or native SCSI (Windows)">IBM or native SCSI (Windows)</text>
+<line x1="290" y1="74" x2="500" y2="74" class="ks-l"/><polygon class="ks-arrow" points="500,74 490,68 490,80"/>
+<text x="300" y="64" class="ks-a" data-fr="HTTPS 443" data-en="HTTPS 443">HTTPS 443</text>
+<line x1="290" y1="325" x2="500" y2="325" class="ks-l"/><polygon class="ks-arrow" points="500,325 490,319 490,331"/>
+<text x="300" y="312" class="ks-a" data-fr="iSCSI TCP 3260" data-en="iSCSI TCP 3260">iSCSI TCP 3260</text>
+<text x="300" y="346" class="ks-s" data-fr="CHAP par initiateur" data-en="CHAP per initiator">CHAP per initiator</text>
+<text x="300" y="368" class="ks-m" data-k="portal" data-fr="192.0.2.10:3260" data-en="192.0.2.10:3260">192.0.2.10:3260</text>
+<rect class="ks-app" x="500" y="20" width="580" height="560" rx="6"/>
+<text x="520" y="50" class="ks-h" data-fr="kassette — appliance Debian 13 (OVA)" data-en="kassette — Debian 13 appliance (OVA)">kassette — Debian 13 appliance (OVA)</text>
+<text x="520" y="72" class="ks-s" data-k="app" data-fr="kassette · 192.0.2.10 · version 0.1.0" data-en="kassette · 192.0.2.10 · version 0.1.0">kassette · 192.0.2.10 · version 0.1.0</text>
+<rect class="ks-layer" x="520" y="90" width="540" height="48" rx="3"/>
+<text x="536" y="111" class="ks-t" data-fr="kassette-api : interface et API (utilisateur kassette, TOTP)" data-en="kassette-api: web interface and API (kassette user, TOTP)">kassette-api: web interface and API (kassette user, TOTP)</text>
+<rect class="ks-layer" x="520" y="150" width="540" height="48" rx="3"/>
+<text x="536" y="171" class="ks-t" data-fr="kassette-agent : moteur root, socket Unix, liste fermée" data-en="kassette-agent: root engine, Unix socket, closed list">kassette-agent: root engine, Unix socket, closed list</text>
+<rect class="ks-layer" x="520" y="210" width="540" height="48" rx="3"/>
+<text x="536" y="231" class="ks-t" data-fr="fichiers mhVTL générés : device.conf, library_contents, fabrics.conf" data-en="generated mhVTL files: device.conf, library_contents, fabrics.conf">generated mhVTL files: device.conf, library_contents, fabrics.conf</text>
+<rect class="ks-hot" x="520" y="270" width="540" height="48" rx="3"/>
+<text x="536" y="291" class="ks-t" data-fr="LIO : cible iSCSI (une par bibliothèque), ACL, CHAP" data-en="LIO: iSCSI target (one per library), ACL, CHAP">LIO: iSCSI target (one per library), ACL, CHAP</text>
+<text x="536" y="310" class="ks-s" data-k="tgt" data-fr="1 cible · 3 LUN (changeur + 2 lecteurs)" data-en="1 target · 3 LUNs (changer + 2 drives)">1 target · 3 LUNs (changer + 2 drives)</text>
+<rect class="ks-layer" x="520" y="330" width="540" height="48" rx="3"/>
+<text x="536" y="351" class="ks-t" data-fr="TCMU (target_core_user) ↔ mhvtl_tcmu_handler" data-en="TCMU (target_core_user) ↔ mhvtl_tcmu_handler">TCMU (target_core_user) ↔ mhvtl_tcmu_handler</text>
+<rect class="ks-hot" x="520" y="390" width="540" height="48" rx="3"/>
+<text x="536" y="411" class="ks-t" data-fr="mhVTL : vtllibrary (changeur) · vtltape × lecteurs" data-en="mhVTL: vtllibrary (changer) · vtltape × drives">mhVTL: vtllibrary (changer) · vtltape × drives</text>
+<text x="536" y="430" class="ks-s" data-k="daemons" data-fr="bibliothèques : 1 · lecteurs : 2 · actifs" data-en="libraries: 1 · drives: 2 · running">libraries: 1 · drives: 2 · running</text>
+<rect class="ks-layer" x="520" y="450" width="540" height="48" rx="3"/>
+<text x="536" y="471" class="ks-t" data-fr="Cartouches virtuelles : /var/lib/kassette/cartridges" data-en="Virtual cartridges: /var/lib/kassette/cartridges">Virtual cartridges: /var/lib/kassette/cartridges</text>
+<text x="536" y="490" class="ks-s" data-k="disk" data-fr="occupé : 0,3 Go sur 100 Go" data-en="used: 0.3 GB of 100 GB">used: 0.3 GB of 100 GB</text>
+<line x1="790" y1="138" x2="790" y2="150" class="ks-l"/>
+<line x1="790" y1="198" x2="790" y2="210" class="ks-l"/>
+<line x1="790" y1="258" x2="790" y2="270" class="ks-l"/>
+<line x1="790" y1="318" x2="790" y2="330" class="ks-l"/>
+<line x1="790" y1="378" x2="790" y2="390" class="ks-l"/>
+<line x1="790" y1="438" x2="790" y2="450" class="ks-l"/>
+<text x="520" y="522" class="ks-s" data-fr="Moteur SCSI : mhVTL (GPL-2.0), programme séparé" data-en="SCSI engine: mhVTL (GPL-2.0), a separate program">SCSI engine: mhVTL (GPL-2.0), a separate program</text>
+<text x="520" y="542" class="ks-s" data-fr="piloté par kassette (AGPL-3.0-or-later)." data-en="driven by kassette (AGPL-3.0-or-later).">driven by kassette (AGPL-3.0-or-later).</text>
+<text x="520" y="562" class="ks-s" data-fr="Aucun module noyau hors arbre : modules LIO du noyau Debian." data-en="No out-of-tree kernel module: LIO modules of the Debian kernel.">No out-of-tree kernel module: LIO modules of the Debian kernel.</text>
+</svg></div></section><section><h2 data-fr="Bibliothèque, robot, lecteurs et export iSCSI" data-en="Library, robot, drives and iSCSI export">Library, robot, drives and iSCSI export</h2><div class="schema"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 560" role="img" class="ks-schema" aria-label="kassette library">
+<rect class="ks-bg" width="1100" height="560"/>
+<rect class="ks-box" x="20" y="40" width="250" height="200" rx="4"/>
+<text x="36" y="68" class="ks-h" data-fr="Serveur de sauvegarde" data-en="Backup server">Backup server</text>
+<text x="36" y="94" class="ks-s" data-fr="voit :" data-en="sees:">sees:</text>
+<text x="36" y="118" class="ks-t" data-k="sees1" data-fr="1 changeur (/dev/sch0)" data-en="1 changer (/dev/sch0)">1 changer (/dev/sch0)</text>
+<text x="36" y="142" class="ks-t" data-k="sees2" data-fr="2 lecteurs (/dev/nst0…)" data-en="2 drives (/dev/nst0…)">2 drives (/dev/nst0…)</text>
+<text x="36" y="170" class="ks-s" data-fr="inventaire, chargement," data-en="inventory, load,">inventory, load,</text>
+<text x="36" y="190" class="ks-s" data-fr="écriture, lecture, éjection" data-en="write, read, eject">write, read, eject</text>
+<line x1="270" y1="140" x2="338" y2="140" class="ks-l"/><polygon class="ks-arrow" points="338,140 328,134 328,146"/>
+<text x="276" y="128" class="ks-a" data-fr="iSCSI" data-en="iSCSI">iSCSI</text>
+<rect class="ks-hot" x="340" y="40" width="250" height="200" rx="4"/>
+<text x="356" y="68" class="ks-h" data-fr="Cible iSCSI" data-en="iSCSI target">iSCSI target</text>
+<text x="356" y="92" class="ks-m" data-k="target" data-fr="…:kassette.lib1" data-en="…:kassette.lib1">…:kassette.lib1</text>
+<text x="356" y="120" class="ks-t" data-fr="LUN 0 : changeur" data-en="LUN 0: changer">LUN 0: changer</text>
+<text x="356" y="144" class="ks-t" data-k="luns" data-fr="LUN 1 à 2 : lecteurs" data-en="LUN 1 to 2: drives">LUN 1 to 2: drives</text>
+<text x="356" y="172" class="ks-s" data-k="acl" data-fr="ACL : 2 initiateurs, CHAP" data-en="ACL: 2 initiators, CHAP">ACL: 2 initiators, CHAP</text>
+<text x="356" y="196" class="ks-ok" data-k="sess" data-fr="sessions : 1" data-en="sessions: 1">sessions: 1</text>
+<line x1="590" y1="140" x2="658" y2="140" class="ks-l"/><polygon class="ks-arrow" points="658,140 648,134 648,146"/>
+<rect class="ks-app" x="660" y="20" width="420" height="520" rx="6"/>
+<text x="676" y="48" class="ks-h" data-k="libname" data-fr="Bibliothèque lib1 — IBM 03584L32" data-en="Library lib1 — IBM 03584L32">Library lib1 — IBM 03584L32</text>
+<text x="676" y="70" class="ks-s" data-k="libshape" data-fr="LTO-9 · 24 emplacements · porte 4" data-en="LTO-9 · 24 slots · I/E 4">LTO-9 · 24 slots · I/E 4</text>
+<text x="676" y="100" class="ks-a" data-fr="Lecteurs" data-en="Drives">Drives</text>
+<g data-k="drive0"><rect class="ks-box" x="676" y="110" width="88" height="58" rx="3"/><circle class="ks-led" data-k="led0" cx="752" cy="122" r="5"/>
+<text x="684" y="130" class="ks-t" data-fr="1" data-en="1">1</text>
+<rect class="ks-slot" x="684" y="140" width="72" height="18" rx="2"/>
+<text x="688" y="154" class="ks-m" data-k="dbc0" data-fr="KAS000L9" data-en="KAS000L9">KAS000L9</text></g>
+<g data-k="drive1"><rect class="ks-box" x="774" y="110" width="88" height="58" rx="3"/><circle class="ks-off" data-k="led1" cx="850" cy="122" r="5"/>
+<text x="782" y="130" class="ks-t" data-fr="2" data-en="2">2</text>
+<rect class="ks-slot" x="782" y="140" width="72" height="18" rx="2"/>
+<text x="786" y="154" class="ks-m" data-k="dbc1" data-fr="" data-en=""></text></g>
+<g data-k="drive2"><rect class="ks-box" x="872" y="110" width="88" height="58" rx="3"/><circle class="ks-off" data-k="led2" cx="948" cy="122" r="5"/>
+<text x="880" y="130" class="ks-t" data-fr="3" data-en="3">3</text>
+<rect class="ks-slot" x="880" y="140" width="72" height="18" rx="2"/>
+<text x="884" y="154" class="ks-m" data-k="dbc2" data-fr="" data-en=""></text></g>
+<g data-k="drive3"><rect class="ks-box" x="970" y="110" width="88" height="58" rx="3"/><circle class="ks-off" data-k="led3" cx="1046" cy="122" r="5"/>
+<text x="978" y="130" class="ks-t" data-fr="4" data-en="4">4</text>
+<rect class="ks-slot" x="978" y="140" width="72" height="18" rx="2"/>
+<text x="982" y="154" class="ks-m" data-k="dbc3" data-fr="" data-en=""></text></g>
+<text x="676" y="192" class="ks-a" data-fr="Bras robotisé" data-en="Robotic arm">Robotic arm</text>
+<line x1="676" y1="204" x2="1060" y2="204" class="ks-l2"/><line x1="676" y1="214" x2="1060" y2="214" class="ks-l2"/>
+<rect x="760" y="200" width="44" height="18" rx="2" class="ks-arrow"/>
+<text x="676" y="244" class="ks-a" data-fr="Emplacements de stockage" data-en="Storage slots">Storage slots</text>
+<rect class="ks-tape" x="676" y="254" width="42" height="26" rx="2"/>
+<rect class="ks-tape" x="724" y="254" width="42" height="26" rx="2"/>
+<rect class="ks-tape" x="772" y="254" width="42" height="26" rx="2"/>
+<rect class="ks-tape" x="820" y="254" width="42" height="26" rx="2"/>
+<rect class="ks-tape" x="868" y="254" width="42" height="26" rx="2"/>
+<rect class="ks-tape" x="916" y="254" width="42" height="26" rx="2"/>
+<rect class="ks-tape" x="964" y="254" width="42" height="26" rx="2"/>
+<rect class="ks-tape" x="1012" y="254" width="42" height="26" rx="2"/>
+<rect class="ks-tape" x="676" y="288" width="42" height="26" rx="2"/>
+<rect class="ks-tape" x="724" y="288" width="42" height="26" rx="2"/>
+<rect class="ks-slot" x="772" y="288" width="42" height="26" rx="2"/>
+<rect class="ks-slot" x="820" y="288" width="42" height="26" rx="2"/>
+<rect class="ks-slot" x="868" y="288" width="42" height="26" rx="2"/>
+<rect class="ks-slot" x="916" y="288" width="42" height="26" rx="2"/>
+<rect class="ks-slot" x="964" y="288" width="42" height="26" rx="2"/>
+<rect class="ks-slot" x="1012" y="288" width="42" height="26" rx="2"/>
+<rect class="ks-slot" x="676" y="322" width="42" height="26" rx="2"/>
+<rect class="ks-slot" x="724" y="322" width="42" height="26" rx="2"/>
+<rect class="ks-slot" x="772" y="322" width="42" height="26" rx="2"/>
+<rect class="ks-slot" x="820" y="322" width="42" height="26" rx="2"/>
+<rect class="ks-slot" x="868" y="322" width="42" height="26" rx="2"/>
+<rect class="ks-slot" x="916" y="322" width="42" height="26" rx="2"/>
+<rect class="ks-slot" x="964" y="322" width="42" height="26" rx="2"/>
+<rect class="ks-slot" x="1012" y="322" width="42" height="26" rx="2"/>
+<rect class="ks-slot" x="676" y="356" width="42" height="26" rx="2"/>
+<rect class="ks-slot" x="724" y="356" width="42" height="26" rx="2"/>
+<rect class="ks-slot" x="772" y="356" width="42" height="26" rx="2"/>
+<rect class="ks-slot" x="820" y="356" width="42" height="26" rx="2"/>
+<rect class="ks-slot" x="868" y="356" width="42" height="26" rx="2"/>
+<rect class="ks-slot" x="916" y="356" width="42" height="26" rx="2"/>
+<rect class="ks-slot" x="964" y="356" width="42" height="26" rx="2"/>
+<rect class="ks-slot" x="1012" y="356" width="42" height="26" rx="2"/>
+<text x="676" y="410" class="ks-s" data-k="slots" data-fr="10 cartouches sur 24 emplacements" data-en="10 cartridges in 24 slots">10 cartridges in 24 slots</text>
+<text x="676" y="440" class="ks-a" data-fr="Porte d&#x27;import / export" data-en="Import/export station">Import/export station</text>
+<rect class="ks-slot" x="676" y="450" width="52" height="26" rx="2"/>
+<rect class="ks-slot" x="736" y="450" width="52" height="26" rx="2"/>
+<rect class="ks-slot" x="796" y="450" width="52" height="26" rx="2"/>
+<rect class="ks-slot" x="856" y="450" width="52" height="26" rx="2"/>
+<text x="676" y="500" class="ks-s" data-fr="ouverte par kassette, utilisée par le logiciel" data-en="opened by kassette, used by the software">opened by kassette, used by the software</text>
+<text x="676" y="522" class="ks-s" data-k="bcs" data-fr="codes-barres LTO : KAS000L9 … , CLN001CU" data-en="LTO barcodes: KAS000L9 … , CLN001CU">LTO barcodes: KAS000L9 … , CLN001CU</text>
+<text x="20" y="300" class="ks-t" data-fr="Chaque cartouche est un dossier" data-en="Each cartridge is a folder">Each cartridge is a folder</text>
+<text x="20" y="322" class="ks-t" data-fr="(data, indx, meta) sur le disque" data-en="(data, indx, meta) on the disk">(data, indx, meta) on the disk</text>
+<text x="20" y="344" class="ks-t" data-fr="des cartouches de l&#x27;appliance." data-en="of the appliance cartridge disk.">of the appliance cartridge disk.</text>
+<text x="20" y="380" class="ks-s" data-fr="Une bibliothèque = une cible iSCSI" data-en="One library = one iSCSI target">One library = one iSCSI target</text>
+<text x="20" y="402" class="ks-s" data-fr="= une liste d&#x27;initiateurs autorisés." data-en="= one list of allowed initiators.">= one list of allowed initiators.</text>
+<text x="20" y="424" class="ks-s" data-fr="Une génération LTO par bibliothèque." data-en="One LTO generation per library.">One LTO generation per library.</text>
+</svg></div></section>
+<script>
+(function(){
+var KEY='kassette-lang';
+function lang(l){document.documentElement.lang=l;document.querySelectorAll('[data-'+l+']').forEach(function(e){e.textContent=e.getAttribute('data-'+l)});document.getElementById('lang').value=l}
+var s=null;try{s=localStorage.getItem(KEY)}catch(e){}
+lang(s==='fr'||s==='en'?s:((navigator.language||'en').slice(0,2)==='fr'?'fr':'en'));
+document.getElementById('lang').onchange=function(){try{localStorage.setItem(KEY,this.value)}catch(e){}lang(this.value)};
+var th=document.getElementById('theme');th.value=window.KTheme.get();th.onchange=function(){window.KTheme.set(this.value)};
+})();
+</script></body></html>

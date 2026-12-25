@@ -1,0 +1,7 @@
+build/
+dist/*.ova
+.local/
+__pycache__/
+*.pyc
+dist/*.sha256
+dist/

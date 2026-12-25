@@ -1,0 +1,13 @@
+[Unit]
+Description=kassette - start the daemons of every configured library and apply the iSCSI export (idempotent)
+After=kassette-firstboot.service mhvtl.target mhvtl-fabrics.service
+Wants=mhvtl.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/sbin/kassette-ctl start-libraries
+RemainAfterExit=yes
+TimeoutStartSec=420
+
+[Install]
+WantedBy=multi-user.target

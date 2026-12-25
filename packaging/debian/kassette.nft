@@ -1,0 +1,17 @@
+#!/usr/sbin/nft -f
+# kassette: incoming traffic limited to HTTPS (443), SSH (22, closed accounts by default) and iSCSI (3260).
+# The table mhvtl_fabrics (mhvtl-fabrics, "Allowed network") filters the iSCSI sources on top of this one.
+table inet kassette
+delete table inet kassette
+table inet kassette {
+  chain input {
+    type filter hook input priority 0; policy drop;
+    iif lo accept
+    ct state established,related accept
+    ct state invalid drop
+    meta l4proto { icmp, ipv6-icmp } accept
+    udp sport 67 udp dport 68 accept
+    udp sport 547 udp dport 546 accept
+    tcp dport { 22, 443, 3260 } accept
+  }
+}

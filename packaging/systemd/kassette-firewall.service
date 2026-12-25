@@ -1,0 +1,13 @@
+[Unit]
+Description=kassette - firewall (HTTPS, SSH, iSCSI only)
+Before=network-pre.target mhvtl-fabrics.service
+Wants=network-pre.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/sbin/nft -f /usr/share/kassette/kassette.nft
+ExecReload=/usr/sbin/nft -f /usr/share/kassette/kassette.nft
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

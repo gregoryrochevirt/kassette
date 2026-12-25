@@ -1,0 +1,471 @@
+{
+ "$defs": {
+  "Admin": {
+   "additionalProperties": false,
+   "properties": {
+    "username": {
+     "default": "kassette-admin",
+     "pattern": "^[a-z][a-z0-9._-]{0,31}$",
+     "title": "Username",
+     "type": "string"
+    },
+    "password_hash": {
+     "anyOf": [
+      {
+       "pattern": "^scrypt\\$15\\$8\\$1\\$[A-Za-z0-9+/]{22}==\\$[A-Za-z0-9+/]{43}=$",
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Password Hash"
+    }
+   },
+   "title": "Admin",
+   "type": "object"
+  },
+  "Cartridge": {
+   "additionalProperties": false,
+   "properties": {
+    "barcode": {
+     "pattern": "^[A-Z0-9]{1,12}$",
+     "title": "Barcode",
+     "type": "string"
+    },
+    "slot": {
+     "anyOf": [
+      {
+       "minimum": 1,
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Slot"
+    },
+    "type": {
+     "default": "data",
+     "enum": [
+      "data",
+      "worm",
+      "clean"
+     ],
+     "title": "Type",
+     "type": "string"
+    }
+   },
+   "required": [
+    "barcode"
+   ],
+   "title": "Cartridge",
+   "type": "object"
+  },
+  "EncryptedSecrets": {
+   "additionalProperties": false,
+   "properties": {
+    "kdf": {
+     "const": "scrypt-n15-r8-p1",
+     "default": "scrypt-n15-r8-p1",
+     "title": "Kdf",
+     "type": "string"
+    },
+    "salt": {
+     "title": "Salt",
+     "type": "string"
+    },
+    "nonce": {
+     "title": "Nonce",
+     "type": "string"
+    },
+    "ct": {
+     "title": "Ct",
+     "type": "string"
+    }
+   },
+   "required": [
+    "salt",
+    "nonce",
+    "ct"
+   ],
+   "title": "EncryptedSecrets",
+   "type": "object"
+  },
+  "Initiator": {
+   "additionalProperties": false,
+   "properties": {
+    "iqn": {
+     "maxLength": 223,
+     "pattern": "^(iqn\\.\\d{4}-\\d{2}\\.[a-z0-9][a-z0-9.-]*(:[a-z0-9.:_-]+)?|eui\\.[0-9a-f]{16}|naa\\.([0-9a-f]{16}|[0-9a-f]{32}))$",
+     "title": "Iqn",
+     "type": "string"
+    },
+    "chap_user": {
+     "anyOf": [
+      {
+       "pattern": "^[!-~]{1,255}$",
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Chap User"
+    },
+    "comment": {
+     "default": "",
+     "maxLength": 200,
+     "title": "Comment",
+     "type": "string"
+    }
+   },
+   "required": [
+    "iqn"
+   ],
+   "title": "Initiator",
+   "type": "object"
+  },
+  "Iscsi": {
+   "additionalProperties": false,
+   "properties": {
+    "base_name": {
+     "anyOf": [
+      {
+       "pattern": "^iqn\\.\\d{4}-\\d{2}\\.[a-z0-9][a-z0-9.-]*(:[a-z0-9.:_-]+)?$",
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Base Name"
+    },
+    "portals": {
+     "items": {
+      "type": "string"
+     },
+     "maxItems": 8,
+     "title": "Portals",
+     "type": "array"
+    },
+    "allowed_networks": {
+     "items": {
+      "type": "string"
+     },
+     "maxItems": 16,
+     "title": "Allowed Networks",
+     "type": "array"
+    }
+   },
+   "title": "Iscsi",
+   "type": "object"
+  },
+  "Library": {
+   "additionalProperties": false,
+   "properties": {
+    "id": {
+     "maximum": 90,
+     "minimum": 10,
+     "multipleOf": 10,
+     "title": "Id",
+     "type": "integer"
+    },
+    "name": {
+     "pattern": "^[a-z][a-z0-9-]{0,30}$",
+     "title": "Name",
+     "type": "string"
+    },
+    "profile": {
+     "default": "ibm",
+     "enum": [
+      "ibm",
+      "generic"
+     ],
+     "title": "Profile",
+     "type": "string"
+    },
+    "generation": {
+     "default": "LTO9",
+     "enum": [
+      "LTO5",
+      "LTO6",
+      "LTO7",
+      "LTO8",
+      "LTO9",
+      "LTO10"
+     ],
+     "title": "Generation",
+     "type": "string"
+    },
+    "drives": {
+     "default": 2,
+     "maximum": 8,
+     "minimum": 1,
+     "title": "Drives",
+     "type": "integer"
+    },
+    "slots": {
+     "default": 24,
+     "maximum": 500,
+     "minimum": 4,
+     "title": "Slots",
+     "type": "integer"
+    },
+    "map_slots": {
+     "default": 4,
+     "maximum": 16,
+     "minimum": 1,
+     "title": "Map Slots",
+     "type": "integer"
+    },
+    "capacity_mb": {
+     "default": 51200,
+     "maximum": 40000000,
+     "minimum": 100,
+     "title": "Capacity Mb",
+     "type": "integer"
+    },
+    "compression": {
+     "default": "zstd",
+     "enum": [
+      "zstd",
+      "lz4",
+      "lzo",
+      "zlib",
+      "off"
+     ],
+     "title": "Compression",
+     "type": "string"
+    },
+    "serial": {
+     "anyOf": [
+      {
+       "pattern": "^[A-Z0-9]{4,10}$",
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Serial"
+    },
+    "cartridges": {
+     "items": {
+      "$ref": "#/$defs/Cartridge"
+     },
+     "maxItems": 600,
+     "title": "Cartridges",
+     "type": "array"
+    },
+    "initiators": {
+     "items": {
+      "$ref": "#/$defs/Initiator"
+     },
+     "maxItems": 32,
+     "title": "Initiators",
+     "type": "array"
+    },
+    "demo_mode": {
+     "default": false,
+     "title": "Demo Mode",
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "id",
+    "name"
+   ],
+   "title": "Library",
+   "type": "object"
+  },
+  "Meta": {
+   "additionalProperties": false,
+   "properties": {
+    "comment": {
+     "default": "",
+     "maxLength": 500,
+     "title": "Comment",
+     "type": "string"
+    },
+    "exported_at": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Exported At"
+    },
+    "exported_from": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Exported From"
+    },
+    "kassette_version": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Kassette Version"
+    }
+   },
+   "title": "Meta",
+   "type": "object"
+  },
+  "Network": {
+   "additionalProperties": false,
+   "properties": {
+    "interface": {
+     "default": "auto",
+     "pattern": "^(auto|[a-z][a-z0-9]{1,14})$",
+     "title": "Interface",
+     "type": "string"
+    },
+    "mode": {
+     "default": "dhcp",
+     "enum": [
+      "dhcp",
+      "static"
+     ],
+     "title": "Mode",
+     "type": "string"
+    },
+    "address": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Address"
+    },
+    "gateway": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Gateway"
+    },
+    "dns": {
+     "items": {
+      "type": "string"
+     },
+     "maxItems": 4,
+     "title": "Dns",
+     "type": "array"
+    }
+   },
+   "title": "Network",
+   "type": "object"
+  },
+  "System": {
+   "additionalProperties": false,
+   "properties": {
+    "hostname": {
+     "default": "kassette",
+     "pattern": "^[a-z][a-z0-9-]{0,62}$",
+     "title": "Hostname",
+     "type": "string"
+    },
+    "timezone": {
+     "default": "Europe/Paris",
+     "pattern": "^[A-Za-z_]+(/[A-Za-z0-9_+-]+){0,2}$",
+     "title": "Timezone",
+     "type": "string"
+    },
+    "ntp": {
+     "items": {
+      "type": "string"
+     },
+     "maxItems": 8,
+     "title": "Ntp",
+     "type": "array"
+    }
+   },
+   "title": "System",
+   "type": "object"
+  }
+ },
+ "additionalProperties": false,
+ "properties": {
+  "format": {
+   "const": "kassette-config",
+   "default": "kassette-config",
+   "title": "Format",
+   "type": "string"
+  },
+  "version": {
+   "const": 1,
+   "default": 1,
+   "title": "Version",
+   "type": "integer"
+  },
+  "meta": {
+   "$ref": "#/$defs/Meta"
+  },
+  "system": {
+   "$ref": "#/$defs/System"
+  },
+  "network": {
+   "$ref": "#/$defs/Network"
+  },
+  "admin": {
+   "$ref": "#/$defs/Admin"
+  },
+  "iscsi": {
+   "$ref": "#/$defs/Iscsi"
+  },
+  "libraries": {
+   "items": {
+    "$ref": "#/$defs/Library"
+   },
+   "maxItems": 9,
+   "title": "Libraries",
+   "type": "array"
+  },
+  "secrets": {
+   "anyOf": [
+    {
+     "$ref": "#/$defs/EncryptedSecrets"
+    },
+    {
+     "type": "null"
+    }
+   ],
+   "default": null
+  }
+ },
+ "title": "kassette-config",
+ "type": "object",
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "https://github.com/gregoryrochevirt/kassette/docs/kassette-config.schema.json"
+}

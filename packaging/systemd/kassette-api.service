@@ -1,0 +1,32 @@
+[Unit]
+Description=kassette - web interface and API (HTTPS, unprivileged kassette user)
+After=kassette-agent.service kassette-firstboot.service network-online.target
+Wants=kassette-agent.service network-online.target
+
+[Service]
+Type=simple
+User=kassette
+Group=kassette
+EnvironmentFile=-/etc/kassette/api.env
+ExecStart=/usr/bin/python3 -c "from kassette.api.main import run; run()"
+Restart=on-failure
+RestartSec=2
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/kassette
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+
+[Install]
+WantedBy=multi-user.target

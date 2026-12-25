@@ -1,0 +1,13 @@
+[Unit]
+Description=kassette - cartridge disk, certificate, first-boot configuration file, setup code on the console (idempotent)
+After=kassette-agent.service network-online.target
+Wants=kassette-agent.service network-online.target
+Before=kassette-api.service getty@tty1.service mhvtl.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/sbin/kassette-ctl firstboot
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,154 @@
+# Exemple de fichier de configuration kassette (format kassette-config, version 1).
+# Schéma : docs/kassette-config.schema.json. Secrets (TOTP de l'admin, secrets CHAP) chiffrés avec la phrase de
+# passe « exemple-phrase-de-passe » ; mot de passe admin d'exemple : « motdepasse-exemple ». Valeurs fictives (192.0.2.0/24).
+# kassette configuration file (format kassette-config, version 1)
+# Schema: docs/kassette-config.schema.json
+format: kassette-config
+version: 1
+meta:
+  comment: 'example: two libraries (Veeam on Windows, Bareos on Linux)'
+  exported_at: '2026-12-25T09:08:51+00:00'
+  exported_from: kassette-exemple
+  kassette_version: 0.1.0
+system:
+  hostname: kassette-exemple
+  timezone: Europe/Paris
+  ntp:
+  - 0.debian.pool.ntp.org
+  - 1.debian.pool.ntp.org
+network:
+  interface: auto
+  mode: static
+  address: 192.0.2.20/24
+  gateway: 192.0.2.254
+  dns:
+  - 192.0.2.1
+admin:
+  username: kassette-admin
+  password_hash: scrypt$15$8$1$a2Fzc2V0dGUtZXhlbXBsZQ==$0K9IQZfB/jiOXg2hueHmXzDYlv8CltKzt4h1Eb3HPDw=
+iscsi:
+  portals:
+  - 192.0.2.20:3260
+  allowed_networks:
+  - 192.0.2.0/24
+libraries:
+- id: 10
+  name: veeam
+  profile: ibm
+  generation: LTO9
+  drives: 2
+  slots: 40
+  map_slots: 4
+  capacity_mb: 102400
+  compression: zstd
+  serial: KSEXAM1
+  cartridges:
+  - barcode: VEE001L9
+    slot: 1
+    type: data
+  - barcode: VEE002L9
+    slot: 2
+    type: data
+  - barcode: VEE003L9
+    slot: 3
+    type: data
+  - barcode: VEE004L9
+    slot: 4
+    type: data
+  - barcode: VEE005L9
+    slot: 5
+    type: data
+  - barcode: VEE006L9
+    slot: 6
+    type: data
+  - barcode: VEE007L9
+    slot: 7
+    type: data
+  - barcode: VEE008L9
+    slot: 8
+    type: data
+  - barcode: VEE009L9
+    slot: 9
+    type: data
+  - barcode: VEE010L9
+    slot: 10
+    type: data
+  - barcode: VEE011L9
+    slot: 11
+    type: data
+  - barcode: VEE012L9
+    slot: 12
+    type: data
+  - barcode: VEE013L9
+    slot: 13
+    type: data
+  - barcode: VEE014L9
+    slot: 14
+    type: data
+  - barcode: VEE015L9
+    slot: 15
+    type: data
+  - barcode: VEE016L9
+    slot: 16
+    type: data
+  - barcode: VEE017L9
+    slot: 17
+    type: data
+  - barcode: VEE018L9
+    slot: 18
+    type: data
+  - barcode: VEE019L9
+    slot: 19
+    type: data
+  - barcode: VEE020L9
+    slot: 20
+    type: data
+  - barcode: CLN001CU
+    slot: 40
+    type: clean
+  initiators:
+  - iqn: iqn.1991-05.com.microsoft:veeam-01.example.lan
+    chap_user: veeam-01
+    comment: Veeam B&R tape server
+  demo_mode: false
+- id: 20
+  name: bareos
+  profile: generic
+  generation: LTO8
+  drives: 1
+  slots: 12
+  map_slots: 2
+  capacity_mb: 20480
+  compression: lz4
+  serial: KSEXAM2
+  cartridges:
+  - barcode: BAR001L8
+    slot: 1
+    type: data
+  - barcode: BAR002L8
+    slot: 2
+    type: data
+  - barcode: BAR003L8
+    slot: 3
+    type: data
+  - barcode: BAR004L8
+    slot: 4
+    type: data
+  - barcode: BAR005L8
+    slot: 5
+    type: data
+  - barcode: BAR006L8
+    slot: 6
+    type: data
+  - barcode: BAR100LY
+    type: worm
+  initiators:
+  - iqn: iqn.1993-08.org.debian:01:bareos-sd
+    chap_user: bareos-sd
+    comment: ''
+  demo_mode: false
+secrets:
+  kdf: scrypt-n15-r8-p1
+  salt: XhB56dG3b7D4LDs0/Xi5+g==
+  nonce: 2sNw1/AtnP5yjVgK
+  ct: 5OqOozxQ7XHYiMiM6/rSrDCv6Ae1H8uGJPocJSjk4XsSX5qdzQetyVr3fG2/BhD2BbAcvN8xfACGyODVYkO9BKHfTjDxibtmO7/5aqbkhC+m0di9iWtRHBQpYgVJkt5DTMLQkdMj5UHOYkZvhpH9WMbeau4ZD3XF3NVYRiMRkII77lbKxvKFc2iWHXEXyE+tUtIw2YafzGtgs/hRqc4k04WnfZotnvU33HlvVwjKLOkKZTyrCu28rOYBAeYS6rpd9CM2PytMSOKrxg==

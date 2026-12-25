@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 560" role="img" class="ks-schema" aria-label="kassette ports: firewall between zones"><style>svg{--ks-bg:#f3f6f8;--ks-panel:#ffffff;--ks-panel2:#eef4f8;--ks-line:#8fa3b1;--ks-fg:#17242b;--ks-fg2:#3d4f5b;--ks-accent:#0b74b0;--ks-slot:#e4ebf0;--ks-tape:#fdfdfd;--ks-ok:#2e7d1e;--ks-warn:#9a5b00} @media (prefers-color-scheme: dark){svg{--ks-bg:#17242b;--ks-panel:#21333b;--ks-panel2:#1b2a31;--ks-line:#6b7f8d;--ks-fg:#e9ecef;--ks-fg2:#c5d0d8;--ks-accent:#4aaed9;--ks-slot:#2a3f49;--ks-tape:#e9ecef;--ks-ok:#7cc142;--ks-warn:#f0a03c}} text{font-family:"Segoe UI","Noto Sans",Roboto,Arial,sans-serif} 
+.ks-bg{fill:var(--ks-bg)} .ks-box{fill:var(--ks-panel);stroke:var(--ks-line);stroke-width:1.5}
+.ks-app{fill:var(--ks-panel2);stroke:var(--ks-accent);stroke-width:2}
+.ks-layer{fill:var(--ks-panel);stroke:var(--ks-line);stroke-width:1}
+.ks-hot{fill:var(--ks-panel);stroke:var(--ks-accent);stroke-width:1.5}
+.ks-t{fill:var(--ks-fg);font-size:14px} .ks-s{fill:var(--ks-fg2);font-size:13px} .ks-h{fill:var(--ks-fg);font-size:16px;font-weight:600}
+.ks-m{fill:var(--ks-fg);font-size:12.5px;font-family:ui-monospace,Menlo,Consolas,monospace}
+.ks-a{fill:var(--ks-accent);font-size:13px;font-weight:600}
+.ks-l{stroke:var(--ks-accent);stroke-width:2.5;fill:none} .ks-l2{stroke:var(--ks-fg2);stroke-width:1.5;fill:none;stroke-dasharray:5 4}
+.ks-arrow{fill:var(--ks-accent)} .ks-slot{fill:var(--ks-slot);stroke:var(--ks-line);stroke-width:1}
+.ks-tape{fill:var(--ks-tape);stroke:#2a7ab0;stroke-width:1} .ks-led{fill:#4cc33a} .ks-off{fill:var(--ks-line)}
+.ks-ok{fill:var(--ks-ok);font-size:13px;font-weight:600} .ks-warn{fill:var(--ks-warn);font-size:13px;font-weight:600}
+
+.ks-udp{stroke:var(--ks-warn);stroke-dasharray:8 5} .ks-arrow-udp{fill:var(--ks-warn)}
+.ks-u{fill:var(--ks-warn);font-size:13px;font-weight:600}
+.ks-zone{fill:none;stroke:var(--ks-fg2);stroke-width:1.5;stroke-dasharray:3 4}
+.ks-fw{fill:var(--ks-panel);stroke:var(--ks-warn);stroke-width:2}
+.ks-leg-tcp{stroke:var(--ks-accent);stroke-width:2.5} .ks-leg-udp{stroke:var(--ks-warn);stroke-width:2.5;stroke-dasharray:8 5}
+</style>
+<rect class="ks-bg" width="1100" height="560"/>
+<rect class="ks-zone" x="20" y="20" width="430" height="460" rx="6"/>
+<text x="34" y="44" class="ks-s" data-fr="Zone d&#x27;administration" data-en="Administration zone">Administration zone</text>
+<rect class="ks-zone" x="650" y="20" width="430" height="460" rx="6"/>
+<text x="664" y="44" class="ks-s" data-fr="Zone de sauvegarde" data-en="Backup zone">Backup zone</text>
+<rect class="ks-box" x="40" y="70" width="280" height="80" rx="4"/>
+<text x="54" y="96" class="ks-h" data-fr="Poste de l&#x27;administrateur" data-en="Administrator workstation">Administrator workstation</text>
+<text x="54" y="118" class="ks-s" data-fr="navigateur, SSH" data-en="browser, SSH">browser, SSH</text>
+<rect class="ks-box" x="40" y="320" width="280" height="110" rx="4"/>
+<text x="54" y="346" class="ks-h" data-fr="Services du réseau" data-en="Network services">Network services</text>
+<text x="54" y="368" class="ks-s" data-fr="DNS 53/UDP+TCP" data-en="DNS 53/UDP+TCP">DNS 53/UDP+TCP</text>
+<text x="54" y="387" class="ks-s" data-fr="NTP 123/UDP" data-en="NTP 123/UDP">NTP 123/UDP</text>
+<rect class="ks-fw" x="480" y="60" width="140" height="390" rx="4"/>
+<text x="494" y="86" class="ks-h" data-fr="Pare-feu" data-en="Firewall">Firewall</text>
+<text x="494" y="108" class="ks-s" data-fr="règles :" data-en="rules:">rules:</text>
+<text x="494" y="127" class="ks-s" data-fr="443/TCP" data-en="443/TCP">443/TCP</text>
+<text x="494" y="146" class="ks-s" data-fr="22/TCP" data-en="22/TCP">22/TCP</text>
+<text x="494" y="165" class="ks-s" data-fr="53/UDP+TCP" data-en="53/UDP+TCP">53/UDP+TCP</text>
+<text x="494" y="184" class="ks-s" data-fr="123/UDP" data-en="123/UDP">123/UDP</text>
+<text x="494" y="203" class="ks-s" data-fr="3260 : non" data-en="3260: no">3260: no</text>
+<rect class="ks-box" x="700" y="70" width="360" height="80" rx="4"/>
+<text x="714" y="96" class="ks-h" data-fr="Serveur de sauvegarde" data-en="Backup server">Backup server</text>
+<text x="714" y="118" class="ks-s" data-fr="initiateur iSCSI" data-en="iSCSI initiator">iSCSI initiator</text>
+<rect class="ks-app" x="700" y="250" width="360" height="190" rx="4"/>
+<text x="714" y="276" class="ks-h" data-fr="Appliance kassette" data-en="kassette appliance">kassette appliance</text>
+<text x="714" y="298" class="ks-s" data-fr="Debian 13 · interface web 443/TCP" data-en="Debian 13 · web interface 443/TCP">Debian 13 · web interface 443/TCP</text>
+<text x="714" y="317" class="ks-s" data-fr="cible iSCSI 3260/TCP" data-en="iSCSI target 3260/TCP">iSCSI target 3260/TCP</text>
+<text x="714" y="336" class="ks-s" data-fr="SSH 22/TCP (facultatif)" data-en="SSH 22/TCP (optional)">SSH 22/TCP (optional)</text>
+<line x1="320" y1="110" x2="480" y2="110" class="ks-l"/><polygon class="ks-arrow" points="480.0,110.0 469.0,104.0 469.0,116.0"/>
+<text x="330" y="102" class="ks-a" data-fr="443 · 22/TCP" data-en="443 · 22/TCP">443 · 22/TCP</text>
+<line x1="620" y1="290" x2="700" y2="290" class="ks-l"/><polygon class="ks-arrow" points="700.0,290.0 689.0,284.0 689.0,296.0"/>
+<text x="626" y="282" class="ks-a" data-fr="443" data-en="443">443</text>
+<line x1="880" y1="150" x2="880" y2="250" class="ks-l"/><polygon class="ks-arrow" points="880.0,250.0 886.0,239.0 874.0,239.0"/>
+<text x="890" y="205" class="ks-a" data-fr="3260/TCP iSCSI (même zone)" data-en="3260/TCP iSCSI (same zone)">3260/TCP iSCSI (same zone)</text>
+<line x1="700" y1="400" x2="620" y2="400" class="ks-l ks-udp"/><polygon class="ks-arrow ks-arrow-udp" points="620.0,400.0 631.0,406.0 631.0,394.0"/>
+<text x="626" y="392" class="ks-u" data-fr="DNS, NTP" data-en="DNS, NTP">DNS, NTP</text>
+<line x1="480" y1="380" x2="320" y2="380" class="ks-l ks-udp"/><polygon class="ks-arrow ks-arrow-udp" points="320.0,380.0 331.0,386.0 331.0,374.0"/>
+<text x="330" y="372" class="ks-u" data-fr="53/UDP+TCP" data-en="53/UDP+TCP">53/UDP+TCP</text>
+<text x="330" y="400" class="ks-u" data-fr="123/UDP" data-en="123/UDP">123/UDP</text>
+<rect class="ks-box" x="20" y="500" width="1060" height="40" rx="4"/>
+<line x1="40" y1="520" x2="100" y2="520" class="ks-leg-tcp"/>
+<text x="110" y="525" class="ks-t" data-fr="TCP (trait plein)" data-en="TCP (solid line)">TCP (solid line)</text>
+<line x1="290" y1="520" x2="350" y2="520" class="ks-leg-udp"/>
+<text x="360" y="525" class="ks-t" data-fr="UDP (tirets)" data-en="UDP (dashed line)">UDP (dashed line)</text>
+<text x="520" y="525" class="ks-s" data-fr="flèche : sens de la connexion (qui l&#x27;ouvre → qui écoute)" data-en="arrow: connection direction (opener → listener)">arrow: connection direction (opener → listener)</text>
+</svg>

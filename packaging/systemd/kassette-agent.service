@@ -1,0 +1,18 @@
+[Unit]
+Description=kassette - root engine (Unix socket, no network listener)
+After=local-fs.target
+Before=kassette-api.service
+
+[Service]
+Type=notify
+NotifyAccess=main
+ExecStart=/usr/bin/python3 -m kassette.agent.server
+Restart=on-failure
+RestartSec=2
+NoNewPrivileges=yes
+UMask=0022
+LockPersonality=yes
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

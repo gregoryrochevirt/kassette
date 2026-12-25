@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>kassette</title>
+<script src="/static/theme.js"></script>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/styles.css">
+<link rel="stylesheet" href="/static/schema.css">
+<link rel="stylesheet" href="/static/ports.css">
+</head>
+<body>
+<header id="top">
+  <div class="brand"><img src="/static/logo.svg" alt="" width="26" height="26"><span>kassette</span><span id="host" class="host"></span></div>
+  <nav id="tabs"></nav>
+  <div class="right">
+    <select id="theme" data-i18n-aria="theme"><option value="auto" data-i18n="theme_auto"></option><option value="light" data-i18n="theme_light"></option><option value="dark" data-i18n="theme_dark"></option></select>
+    <select id="lang" data-i18n-aria="language"><option value="en">EN</option><option value="fr">FR</option></select>
+    <button id="about-btn" class="link" type="button" data-i18n="about"></button>
+    <button id="logout" class="link" type="button" data-i18n="logout" hidden></button>
+  </div>
+</header>
+<main id="main"></main>
+<div id="modal" class="modal" hidden><div class="dialog" role="dialog" aria-modal="true"><div id="modal-body"></div></div></div>
+<div id="toast" class="toast" hidden></div>
+<script src="/static/i18n.js"></script>
+<script src="/static/schema.js"></script>
+<script src="/static/robot.js"></script>
+<script src="/static/ports-schemas.js"></script>
+<script src="/static/app.js"></script>
+</body>
+</html>

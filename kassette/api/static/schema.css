@@ -1,0 +1,13 @@
+/* FICHIER GÉNÉRÉ par tools/docs/schemas.py */
+.schema { --ks-bg: var(--panel2); --ks-panel: var(--panel); --ks-panel2: var(--bg); --ks-line: var(--slot-line); --ks-fg: var(--fg); --ks-fg2: var(--fg2); --ks-accent: var(--accent); --ks-slot: var(--slot); --ks-tape: var(--tape); --ks-ok: var(--ok); --ks-warn: var(--warn); }
+.ks-bg{fill:var(--ks-bg)} .ks-box{fill:var(--ks-panel);stroke:var(--ks-line);stroke-width:1.5}
+.ks-app{fill:var(--ks-panel2);stroke:var(--ks-accent);stroke-width:2}
+.ks-layer{fill:var(--ks-panel);stroke:var(--ks-line);stroke-width:1}
+.ks-hot{fill:var(--ks-panel);stroke:var(--ks-accent);stroke-width:1.5}
+.ks-t{fill:var(--ks-fg);font-size:14px} .ks-s{fill:var(--ks-fg2);font-size:13px} .ks-h{fill:var(--ks-fg);font-size:16px;font-weight:600}
+.ks-m{fill:var(--ks-fg);font-size:12.5px;font-family:ui-monospace,Menlo,Consolas,monospace}
+.ks-a{fill:var(--ks-accent);font-size:13px;font-weight:600}
+.ks-l{stroke:var(--ks-accent);stroke-width:2.5;fill:none} .ks-l2{stroke:var(--ks-fg2);stroke-width:1.5;fill:none;stroke-dasharray:5 4}
+.ks-arrow{fill:var(--ks-accent)} .ks-slot{fill:var(--ks-slot);stroke:var(--ks-line);stroke-width:1}
+.ks-tape{fill:var(--ks-tape);stroke:#2a7ab0;stroke-width:1} .ks-led{fill:#4cc33a} .ks-off{fill:var(--ks-line)}
+.ks-ok{fill:var(--ks-ok);font-size:13px;font-weight:600} .ks-warn{fill:var(--ks-warn);font-size:13px;font-weight:600}

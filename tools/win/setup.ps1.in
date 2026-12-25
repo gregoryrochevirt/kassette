@@ -1,0 +1,14 @@
+# Premier démarrage de la VM Windows de test : adresse fixe, WinRM (gestion à distance), service iSCSI.
+$ErrorActionPreference = 'Continue'
+Start-Transcript -Path C:\kassette-setup.log -Append
+$nic = Get-NetAdapter | Where-Object Status -eq 'Up' | Select-Object -First 1
+Remove-NetIPAddress -InterfaceIndex $nic.ifIndex -Confirm:$false -ErrorAction SilentlyContinue
+New-NetIPAddress -InterfaceIndex $nic.ifIndex -IPAddress '@@IP@@' -PrefixLength @@PREFIX@@ -DefaultGateway '@@GW@@'
+Set-DnsClientServerAddress -InterfaceIndex $nic.ifIndex -ServerAddresses '@@DNS@@'
+Set-NetConnectionProfile -InterfaceIndex $nic.ifIndex -NetworkCategory Private -ErrorAction SilentlyContinue
+Enable-PSRemoting -Force -SkipNetworkProfileCheck
+Set-Item WSMan:\localhost\Service\AllowUnencrypted -Value $false
+New-NetFirewallRule -DisplayName 'kassette test WinRM' -Direction Inbound -Protocol TCP -LocalPort 5985 -Action Allow -Profile Any
+Enable-NetFirewallRule -DisplayGroup 'Bureau à distance' -ErrorAction SilentlyContinue
+Set-Service MSiSCSI -StartupType Automatic; Start-Service MSiSCSI
+Stop-Transcript

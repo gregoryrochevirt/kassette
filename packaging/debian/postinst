@@ -1,0 +1,33 @@
+#!/bin/sh
+set -e
+if [ "$1" = configure ]; then
+  getent group kassette >/dev/null || addgroup --system kassette
+  getent passwd kassette >/dev/null || adduser --system --ingroup kassette --home /var/lib/kassette --no-create-home kassette
+  install -d -m 0750 -o kassette -g kassette /var/lib/kassette /var/lib/kassette/tls
+  install -d -m 0755 /var/lib/kassette/cartridges /etc/kassette
+  # mhVTL : backend TCMU (aucun module noyau hors arbre), cartouches sur le disque de kassette
+  if [ -f /etc/mhvtl/mhvtl.conf ] && ! grep -q '^MHVTL_BACKEND=tcmu' /etc/mhvtl/mhvtl.conf; then
+    cat > /etc/mhvtl/mhvtl.conf <<CONF
+# kassette: generated file (mhvtl.conf(5))
+MHVTL_HOME_PATH=/var/lib/kassette/cartridges
+CAPACITY=500
+VERBOSE=1
+VTL_DEBUG=0
+MHVTL_BACKEND=tcmu
+MHVTL_TCMU_LOOPBACK=yes
+CONF
+    rm -f /etc/mhvtl/library_contents.10 /etc/mhvtl/library_contents.30
+    printf 'VERSION: 5\n\n' > /etc/mhvtl/device.conf
+  fi
+  printf 'target_core_user\ntcm_loop\niscsi_target_mod\n' > /etc/modules-load.d/kassette.conf
+  systemctl daemon-reload || true
+  systemctl enable kassette-agent.service kassette-api.service kassette-firstboot.service kassette-firewall.service kassette-sshkeys.service kassette-libraries.service mhvtl.target >/dev/null 2>&1 || true
+  # target.service (targetcli) ne doit pas restaurer une configuration LIO : mhvtl-fabrics en est le seul auteur
+  systemctl disable --now rtslib-fb-targetctl.service >/dev/null 2>&1 || true
+  if [ -d /run/systemd/system ]; then
+    systemctl restart kassette-agent.service || true
+    systemctl start kassette-firewall.service kassette-firstboot.service || true
+    systemctl restart kassette-api.service || true
+  fi
+fi
+exit 0
