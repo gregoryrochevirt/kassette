@@ -85,7 +85,7 @@ def architecture() -> str:
     o.append(txt(520, 50, 'kassette — appliance Debian 13 (OVA)', 'kassette — Debian 13 appliance (OVA)', 'ks-h'))
     o.append(txt(520, 72, 'kassette · 192.0.2.10 · version 0.1.0', k='app', cls='ks-s'))
     layers = [
-        (90, "kassette-api : interface et API (utilisateur kassette, TOTP)", 'kassette-api: web interface and API (kassette user, TOTP)', 'ks-layer', None),
+        (90, "kassette-api : interface et API (utilisateur kassette, TOTP facultatif)", 'kassette-api: web interface and API (kassette user, optional TOTP)', 'ks-layer', None),
         (150, 'kassette-agent : moteur root, socket Unix, liste fermée', 'kassette-agent: root engine, Unix socket, closed list', 'ks-layer', None),
         (210, 'fichiers mhVTL générés : device.conf, library_contents, fabrics.conf', 'generated mhVTL files: device.conf, library_contents, fabrics.conf', 'ks-layer', None),
         (270, 'LIO : cible iSCSI (une par bibliothèque), ACL, CHAP', 'LIO: iSCSI target (one per library), ACL, CHAP', 'ks-hot', 'tgt'),

@@ -1,12 +1,12 @@
-# Guide de kassette 0.1
+# Guide de kassette 0.2
 
 kassette est une bandothèque virtuelle LTO livrée en appliance (OVA Debian 13). Chaque bibliothèque est une cible
 iSCSI : un changeur (LUN 0) et ses lecteurs (LUN 1 à n), réservés aux initiateurs déclarés, avec CHAP. Le moteur SCSI
 est mhVTL 1.8.0 (backend TCMU, sans module noyau hors arbre).
 
 Sommaire : 1. Déploiement · 2. Première connexion · 3. Bibliothèques · 4. Porte d'import / export · 5. Journal des
-commandes · 6. Fichier de configuration · 7. Système et sécurité · 8. Clients (Linux, Bareos, Windows, Veeam) ·
-9. Architecture · 10. Limites de la version 0.1 · 11. Construction.
+commandes · 6. Fichier de configuration · 7. Administration · 8. Clients (Linux, Bareos, Windows, Veeam) ·
+9. Architecture · 10. Limites de la version 0.2 · 11. Construction.
 
 ## 1. Déploiement
 
@@ -15,58 +15,142 @@ commandes · 6. Fichier de configuration · 7. Système et sécurité · 8. Clie
    - disque 2 (100 Go, provisionnement fin) : cartouches. Il peut être agrandi ou remplacé avant le premier démarrage ;
      tout disque vierge supplémentaire est formaté en ext4 (étiquette `kassette-data`) au premier démarrage et monté sur
      `/var/lib/kassette/cartridges`. Sans second disque, les cartouches restent sur le disque système.
-2. Propriétés OVF facultatives :
-   - `kassette.config` : fichier de configuration complet (YAML, ou `base64:` suivi du fichier encodé) ;
-   - `kassette.passphrase` : phrase de passe des secrets chiffrés du fichier.
+2. Propriétés OVF (toutes facultatives), présentées par le client vSphere en français ou en anglais selon la langue
+   de la session (règle commune des appliances du projet : mêmes clés, mêmes libellés pour kstore, kassette, kastel,
+   kbmc, kigrate) :
+
+   | Catégorie | Clé | Rôle | Défaut |
+   |---|---|---|---|
+   | Système | `kassette.hostname` | nom d'hôte (FQDN conseillé : le domaine devient le domaine de recherche) ; aussi dans le certificat | `kassette` |
+   | Système | `kassette.ntp` | serveurs NTP, séparés par des virgules | serveurs Debian |
+   | Réseau | `kassette.ip` | adresse IPv4 / préfixe, ex. `192.0.2.20/24` ; vide : DHCP | DHCP |
+   | Réseau | `kassette.gateway` | passerelle (adresse fixe) | — |
+   | Réseau | `kassette.dns` | serveurs DNS, séparés par des virgules (adresse fixe ; en DHCP, ceux du DHCP) | — |
+   | Réseau | `kassette.domain` | domaine de recherche DNS (adresse fixe) | — |
+   | Compte administrateur | `kassette.admin_user` | identifiant : minuscules, 3 à 32 caractères, lettre en tête, puis lettres, chiffres, `_` ou `-` | `kassette-admin` |
+   | Compte administrateur | `kassette.admin_password` | mot de passe, 12 caractères au moins ; aussi celui du compte console `kassette-ops`. Vide : code d'enrôlement sur la console | vide |
+   | Compte administrateur | `kassette.admin_totp` | case « Activer la double authentification (TOTP) » | décochée |
+   | Fichier de configuration | `kassette.config` | fichier de configuration complet (YAML, ou `base64:` suivi du fichier encodé) ; prioritaire sur les propriétés ci-dessus | — |
+   | Fichier de configuration | `kassette.passphrase` | phrase de passe des secrets chiffrés du fichier | — |
+
+   Les propriétés ne sont lues qu'au premier démarrage : les modifier ensuite dans les options vApp ne change plus
+   rien (le mot de passe se change dans Mon compte, la réinitialisation passe par la console, § 7.10). Le mot de passe
+   de l'OVF reste lisible dans les options vApp de la VM : l'appliance n'en garde qu'une empreinte scrypt et propose
+   de le changer à la fin de l'assistant de premier démarrage. Un identifiant ou un mot de passe refusé (trop court, caractères interdits)
+   ne crée pas de compte : la console l'indique et affiche un code d'enrôlement.
+
    Sans propriété, l'appliance démarre en DHCP avec le nom `kassette`. Le fichier peut aussi être fourni par la
    propriété guestinfo `kassette.config` (vSphere) ou déposé dans `/boot/kassette-config.yaml`. Le résultat de sa
-   lecture (source, appliqué ou erreur) est affiché sur la page de connexion ; un fichier qui
-   fournit le compte administrateur termine l'installation (pas de code d'installation). Au premier démarrage, les
+   lecture (source, appliqué ou erreur) est affiché sur la page de connexion. Au premier démarrage, les
    bibliothèques du fichier sont prêtes quelques secondes après l'apparition de l'interface (mesuré : 2 s, interface
    26 s après la mise sous tension) : leurs démons sont mis en file pendant la lecture du fichier et démarrent avant
    l'export iSCSI ; tant qu'ils démarrent, la vue du robot affiche « Démarrage de la bibliothèque… » avec une barre de
    progression. `tools/measure-firstboot.py URL ID` refait la mesure.
-3. Démarrer la VM. La console affiche l'adresse de l'interface et un **code d'installation** :
+3. Démarrer la VM. La console affiche, en français et en anglais, la version, l'adresse de l'interface, l'empreinte
+   du certificat, le compte administrateur, le **code d'enrôlement** tant qu'aucun compte n'existe, et la procédure
+   de secours :
 
 ```
-  kassette — virtual LTO tape library
-
-  Web interface: https://192.0.2.20/   (ens192)
-  Setup code:    D0C0-2877-364D
+kassette 0.2.0
+Administration : https://192.0.2.20/
+Empreinte du certificat / certificate fingerprint : 1A:C9:BC:…:34:C6
+Compte administrateur / administrator account : kassette-admin
+Code d'enrôlement / enrolment code : B074-E09C-8B2D-DE75
+Mot de passe oublié / forgotten password : connexion console kassette-ops, puis « sudo kassette-ctl reset-admin »
 ```
 
 L'adresse affichée suit la carte réseau (mise à jour à chaque bail DHCP). Les clés SSH de l'hôte sont générées au
 premier démarrage (elles ne sont pas dans l'OVA, chaque appliance a les siennes).
 
-Ports ouverts : 443 (interface), 3260 (iSCSI), 22 (SSH ; aucun compte n'est ouvert dans l'OVA). Tout le reste est
-refusé par le pare-feu nftables de l'appliance.
+Ports ouverts : 443 (interface), 3260 (iSCSI), 22 (SSH : clés seulement, aucune clé n'est installée dans l'OVA). Tout
+le reste est refusé par le pare-feu nftables de l'appliance.
 
-## 2. Première connexion
+## 2. Première connexion et assistant de premier démarrage
 
-1. Ouvrir `https://<adresse>/` (certificat autosigné généré au premier démarrage, propre à chaque copie).
-2. Saisir le code d'installation, l'identifiant (`kassette-admin` par défaut) et un mot de passe de 12 caractères au
-   moins.
-3. Scanner le QR code avec une application TOTP (ou saisir le secret affiché), entrer le code : le compte est créé.
+Ouvrir `https://<adresse>/` (certificat autosigné généré au premier démarrage, propre à chaque copie ; comparer son
+empreinte à celle de la console). Tant que l'assistant n'est pas fini, la page affiche la carte **Premier démarrage** :
+frise des étapes à gauche (numéro, coche verte une fois l'étape passée), sélecteurs de langue (FR / EN) et de thème
+(Automatique / Clair / Sombre) dans l'en-tête de la carte. Étapes : **Code d'enrôlement → Compte administrateur →
+Double authentification → Machine → Accès centralisé → Terminé** ; seules les étapes utiles au déploiement sont
+affichées, numérotées à la suite.
 
-Si le fichier de configuration fourni au premier démarrage contient déjà le compte (empreinte du mot de passe), la
-console l'indique et l'interface demande ce mot de passe puis l'enrôlement TOTP.
+**Mot de passe fourni dans l'OVF, double authentification décochée** (cas par défaut) : se connecter avec
+l'identifiant et le mot de passe ; l'assistant reprend à l'étape **Machine**.
 
-Les actions sensibles (supprimer, afficher les secrets CHAP, appliquer un fichier, réseau, alimentation) redemandent un
-code TOTP. Session : 8 h ; 8 échecs de connexion en 5 minutes bloquent temporairement l'adresse.
+**Mot de passe fourni dans l'OVF, double authentification cochée** : se connecter avec l'identifiant et le mot de
+passe ; l'étape « Activer la double authentification » affiche le QR code, la clé secrète en clair (groupes de 4
+caractères, à saisir dans l'application si le QR code ne peut pas être scanné) et, replié, l'URI `otpauth://`.
+Scanner le QR code avec une application d'authentification (FreeOTP, Aegis, Google ou Microsoft Authenticator…),
+saisir le code à 6 chiffres, **Activer**. Ensuite, chaque connexion demande le code.
 
-Langue et thème, en haut à droite de toutes les pages (connexion et assistant de premier démarrage compris) :
+**Mot de passe vide dans l'OVF** : saisir le code d'enrôlement affiché sur la console, puis l'identifiant (prérempli),
+le mot de passe et sa confirmation. La case « Activer la double authentification (TOTP) » est décochée d'office
+(recommandée) : cochée, l'étape du QR code suit ; décochée, le compte est créé tout de suite. Le code est effacé à la
+création du compte et retiré de la bannière.
 
-- Langue : EN / FR. À la première ouverture, langue du navigateur ; le choix est ensuite mémorisé dans le navigateur.
-  Les messages d'erreur de l'API suivent la langue choisie (en-tête `X-Kassette-Lang`, sinon `Accept-Language`).
-- Thème : Auto (système), Clair ou Sombre, mémorisé dans le navigateur. En Auto, le thème suit le réglage du système
-  (`prefers-color-scheme`) et change en direct quand le système bascule. Le thème est posé avant le premier affichage
-  (script `theme.js` chargé dans l'en-tête de la page) : pas d'éclair blanc à l'ouverture.
+Étapes suivantes (compte administrateur connecté) :
+
+- **Machine** : nom d'hôte, fuseau horaire et serveurs NTP reçus des propriétés OVF ; **Garder ces valeurs** ou
+  **Enregistrer**.
+- **Accès centralisé** (facultatif) : Keycloak (OIDC) et Active Directory (LDAPS), mêmes formulaires que la page
+  Accès & sécurité (§ 7.1) ; **Passer** ou **Continuer**.
+- **Terminé** : récapitulatif (compte, double authentification, adresse, méthodes de connexion), puis le tableau de
+  bord. Mot de passe venu de l'OVF : une fenêtre propose alors de le changer (« Plus tard » la ferme pour de bon).
+
+Si le fichier de configuration fourni au premier démarrage contient déjà le compte (empreinte du mot de passe) avec
+`totp: true` (valeur par défaut d'un fichier), l'interface demande ce mot de passe puis l'activation de la double
+authentification ; avec `totp: false`, la connexion se fait par mot de passe.
+
+**Écran de connexion** (assistant fini) : identifiant et mot de passe (comptes locaux, ou Active Directory s'il est
+activé), code à 6 chiffres si le compte a la double authentification, bouton **Se connecter avec Keycloak** si
+Keycloak est activé. Session : 8 h ; 5 échecs en 5 minutes depuis une adresse la bloquent 5 minutes (HTTP 429).
+
+Les actions sensibles (supprimer, afficher les secrets CHAP, appliquer un fichier, réseau, alimentation, comptes,
+certificat, mise à jour) redemandent une confirmation : code TOTP, ou mot de passe du compte local sans double
+authentification, mot de passe Active Directory pour un compte AD ; un compte Keycloak doit s'être connecté depuis
+moins de 15 minutes (sinon l'interface demande de se reconnecter, clé `auth.reauth`).
+
+### Barre latérale, rôles et menu utilisateur
+
+Une fois connecté, la navigation est dans la barre latérale :
+
+| Groupe | Entrée | Rôle minimal |
+|---|---|---|
+| Bandothèque | Tableau de bord, Bibliothèques, Journal des commandes | Lecture |
+| Administration | Accès & sécurité | Administrateur |
+| | Réglages | Administrateur |
+| | Système | Lecture (modifications : Administrateur) |
+| | Mises à jour | Lecture (installer : Administrateur) |
+| | Configuration | Administrateur |
+| | Alertes | Administrateur |
+| | Journaux | Administrateur |
+| | Journal d'audit | Lecture |
+| | Ports | Lecture |
+| pied du menu | À propos | sans session |
+
+Rôles : **Lecture** (consulter), **Opérateur** (en plus : créer, modifier, supprimer les bibliothèques, cartouches,
+porte d'import / export), **Administrateur** (tout). Une entrée ou un bouton hors du rôle n'est pas affiché ; l'API
+refuse de toute façon (HTTP 403, clé `acces.role`).
+
+Menu utilisateur (en haut à droite) : **Mon compte**, **Langue** (Français / English), **Thème** (Automatique / Clair
+/ Sombre), **À propos**, **Déconnexion**. Langue et thème sont mémorisés dans le navigateur (`kassette.lang`,
+`kassette.theme`) ; à la première ouverture, langue du navigateur et thème du système, suivi en direct
+(`prefers-color-scheme`). Le thème est posé avant le premier affichage (`theme.js` dans l'en-tête) : pas d'éclair
+blanc. Les messages d'erreur de l'API suivent la langue choisie (en-tête `X-Kassette-Lang`, sinon
+`Accept-Language`).
+
+**Mon compte** (comptes locaux) : changer le mot de passe (mot de passe actuel demandé, toutes les sessions du compte
+sont fermées), activer la double authentification (mot de passe, puis QR code et code) ou la désactiver (code valide
+exigé). Comptes Keycloak et Active Directory : mot de passe et double authentification gérés par l'annuaire.
+
+Les messages communs des appliances (connexion, enrôlement, compte, accès) sont renvoyés par l'API avec une clé
+(`auth.refus`, `enrol.code_faux`, `compte.mdp_court`, `acces.role`…) et affichés par l'interface dans sa langue.
 
 La page autonome des schémas (`docs/kassette-schemas.html`) a les mêmes sélecteurs de langue et de thème.
 
 ## 3. Bibliothèques
 
-**Nouvelle bibliothèque** (tableau de bord ou onglet Bibliothèques) :
+**Nouvelle bibliothèque** (tableau de bord ou page Bibliothèques) :
 
 | Champ | Valeurs | Effet |
 |---|---|---|
@@ -125,7 +209,7 @@ l'interface ; `mtx status` côté client montre chaque étape.
 
 ## 5. Journal des commandes
 
-L'onglet présente le journal des démons mhVTL (`vtllibrary@<id>`, `vtltape@<id>`), du gestionnaire TCMU, de
+La page présente le journal des démons mhVTL (`vtllibrary@<id>`, `vtltape@<id>`), du gestionnaire TCMU, de
 `mhvtl-fabrics` et du moteur kassette : chaque CDB SCSI reçu, décodé par mhVTL (`READ ELEMENT STATUS`, `MOVE
 MEDIUM`, `LOAD/UNLOAD`, `WRITE`, `READ`…), les codes de sens renvoyés (`Key/ASC/ASCQ`), les chargements.
 
@@ -137,49 +221,150 @@ MEDIUM`, `LOAD/UNLOAD`, `WRITE`, `READ`…), les codes de sens renvoyés (`Key/A
 
 ## 6. Fichier de configuration
 
-Un seul fichier YAML ou JSON décrit toute l'appliance : système (nom, fuseau, NTP), réseau, administrateur (empreinte
-scrypt du mot de passe), export iSCSI (portails, réseaux autorisés, nom de base), bibliothèques, lecteurs, cartouches
-avec codes-barres et emplacements, initiateurs.
+Un seul fichier YAML ou JSON décrit toute l'appliance : système (nom, fuseau, NTP), réseau (dont domaines de recherche
+`search`), administrateur (identifiant, empreinte scrypt du mot de passe, `totp` : double authentification exigée,
+`true` par défaut), export iSCSI (portails, réseaux autorisés, nom de base), accès (Keycloak, Active Directory,
+comptes locaux supplémentaires, clés SSH de maintenance), alertes, syslog, source des mises à jour, bibliothèques,
+lecteurs, cartouches avec codes-barres et emplacements, initiateurs.
 
 - Format : `format: kassette-config`, `version: 1`. Schéma JSON : [`kassette-config.schema.json`](kassette-config.schema.json)
-  (généré depuis le modèle de validation par `tools/config-schema.py`, aussi servi par `/api/config/file/schema`).
+  (généré depuis le modèle de validation par `tools/config-schema.py`, aussi servi par `/api/v1/config/schema`).
 - Exemple complet commenté : [`exemples/kassette-config-exemple.yaml`](exemples/kassette-config-exemple.yaml)
   (phrase de passe de l'exemple : `exemple-phrase-de-passe`).
-- Secrets (TOTP de l'administrateur, secrets CHAP) : absents du fichier, ou chiffrés avec une phrase de passe
+- Secrets (TOTP des comptes, secrets CHAP, secret du client Keycloak, mot de passe de liaison AD, mot de passe et
+  jeton SMTP) : absents du fichier, ou chiffrés avec une phrase de passe
   (12 caractères au moins) : scrypt (N = 2^15, r = 8, p = 1) puis AES-256-GCM, données associées
   `kassette-config-file-1`.
 
-Onglet **Configuration** :
+Page **Configuration** :
 1. **Exporter** : format, commentaire, phrase de passe facultative ; le fichier est téléchargé.
 2. **Importer** : coller ou choisir un fichier, phrase de passe si besoin, **Aperçu** : sections modifiées et détail par
    bibliothèque (ajoutée, supprimée, forme changée, cartouches ajoutées / retirées).
-3. Cocher les sections à appliquer (réseau et administrateur décochés par défaut), code TOTP, **Appliquer**. Les
+3. Cocher les sections à appliquer (réseau et administrateur décochés par défaut), code TOTP (ou mot de passe du
+   compte sans double authentification), **Appliquer**. Les
    bibliothèques dont la forme change redémarrent (même règle que la modification depuis l'interface).
 
-API : `POST /api/config/file/export`, `POST /api/config/file/preview`, `POST /api/config/file/apply`. Chaque export
+API : `POST /api/v1/config/export`, `POST /api/v1/config/preview`, `POST /api/v1/config/apply` (anciens chemins
+`/api/config/file/…` acceptés). Chaque export
 et chaque application sont inscrits au journal d'audit.
 
 Au premier démarrage, le fichier est lu depuis la propriété OVF / guestinfo `kassette.config`, ou depuis
 `/etc/kassette/install-config.yaml` ; il est appliqué sans confirmation (personne n'est encore connecté), puis
 effacé. Le compte rendu est gardé dans `/var/lib/kassette/config-firstboot.json`.
 
-## 7. Système et sécurité
+## 7. Administration
 
-Onglet **Système** : nom d'hôte, fuseau, NTP, réseau (DHCP ou adresse fixe, appliqué seulement si la case est cochée),
-portails iSCSI, réseaux sources autorisés (filtre nftables de `mhvtl-fabrics`), nom de base des cibles ; redémarrage et
-arrêt ; journal d'audit.
+### 7.1 Accès & sécurité
+
+- **Méthodes d'accès** : état de Keycloak (OIDC), Active Directory (LDAPS) et des comptes locaux (toujours actifs,
+  secours).
+- **Keycloak (OIDC)** : issuer (`https://…/realms/<realm>`), client (`kassette` par défaut), secret du client (client
+  confidentiel), claim des groupes (`groups`), groupes → rôles (un groupe par ligne ; par défaut `dl-kassette-fc`
+  Administrateur, `dl-kassette-rw` Opérateur, `dl-kassette-ro` Lecture). URI de redirection à déclarer dans le client
+  Keycloak : `https://<adresse>/auth/callback`. Code d'autorisation avec PKCE, jeton d'identité vérifié (signature
+  JWKS, audience, issuer, nonce). **Tester** lit la découverte `/.well-known/openid-configuration`.
+- **Active Directory (LDAPS)** : serveurs `ldaps://…:636` (un par ligne, essayés dans l'ordre), base de recherche,
+  compte de liaison et son mot de passe, attribut de l'identifiant (`sAMAccountName`), certificat de l'autorité (PEM,
+  facultatif : sinon magasin du système), groupes → rôles. Les groupes sont lus récursivement
+  (`LDAP_MATCHING_RULE_IN_CHAIN`). **Tester** se lie avec le compte de liaison, puis avec l'identifiant d'essai s'il
+  est saisi et affiche le rôle obtenu. LDAP en clair refusé.
+- **Comptes locaux** : liste (★ compte administrateur principal, celui de l'OVA / de l'enrôlement, réinitialisé depuis
+  la console), rôle, double authentification, dernière connexion ; ajouter un compte (identifiant, rôle, mot de passe
+  de 12 caractères au moins), supprimer (pas le compte principal), réinitialiser la double authentification d'un
+  compte. Chaque utilisateur active sa double authentification depuis Mon compte.
+- **Jetons d'API** : nom, rôle, durée (jours) ; la valeur (`kst_…`) n'est affichée qu'une fois, seule son empreinte
+  SHA-256 est gardée ; révocation. Usage : `Authorization: Bearer kst_…`.
+- **Accès SSH de maintenance** : clés autorisées du compte console `kassette-ops` (une par ligne, empreintes
+  affichées). SSH : clés seulement.
+
+### 7.2 Réglages
+
+Export iSCSI : portails, réseaux sources autorisés (filtre nftables de `mhvtl-fabrics`), nom de base des cibles.
+
+### 7.3 Système
+
+**Machine** (nom d'hôte, système, version, durée de fonctionnement, charge, mémoire, heure et synchronisation NTP,
+fuseau, serveurs NTP), **Réglages de la machine** (nom d'hôte, fuseau, NTP), **Réseau** (DHCP ou adresse fixe, carte,
+passerelle, DNS, domaine de recherche ; confirmation demandée), **Certificat HTTPS** (sujet, émetteur, validité,
+empreinte SHA-256, noms ; régénérer l'autosigné ou importer un certificat et sa clé PEM : la correspondance clé /
+certificat est vérifiée, l'API redémarre deux secondes après), **Alimentation** (redémarrer, arrêter).
+
+### 7.4 Mises à jour
+
+Version installée, dernière version connue, notes. Quatre sources :
+
+| Source | Lecture |
+|---|---|
+| GitHub (par défaut) | dernière release publique (`/repos/<propriétaire>/<dépôt>/releases/latest`), paquet `kassette_<v>_all.deb` et `SHA256SUMS` |
+| GitLab | dernière release du projet (`/api/v4/projects/<chemin>/releases/permalink/latest`) |
+| HTTP(S) | `latest.json` : `{"version", "url", "sha256", "notes"}` |
+| Fichier | paquet `.deb` déposé depuis le poste (réseau isolé) |
+
+**Vérifier** interroge la source (sur demande seulement : aucune connexion automatique). **Installer** télécharge le
+paquet, contrôle son empreinte SHA-256 (refus sans empreinte), puis l'installe hors des services de kassette
+(`systemd-run`, `apt-get install` du paquet, sans question : un fichier de configuration modifié sur place est gardé)
+; journal d'installation affiché dans la page.
+
+### 7.5 Configuration
+
+Export / import du fichier de configuration (§ 6).
+
+### 7.6 Alertes
+
+Courriel quand un problème apparaît et quand il est résolu (contrôle chaque minute), rapport quotidien ou
+hebdomadaire. Problèmes surveillés : démons mhVTL arrêtés, export iSCSI en erreur, moteur injoignable, disque des
+cartouches à moins de 10 % libres, chaîne d'audit rompue, certificat expirant dans moins de 30 jours, mise à jour
+disponible (dernier contrôle). Services d'envoi : relais SMTP (aucune authentification ou mot de passe), Gmail (mot de
+passe d'application), Microsoft 365 et Outlook.com (mot de passe ou OAuth 2.0 : **Autoriser le compte** ouvre le flux
+« code d'appareil » de Microsoft, le jeton de renouvellement est gardé chiffré dans `secrets.json`). Sécurité :
+STARTTLS, TLS ou aucune. **Envoyer** un courriel d'essai.
+
+### 7.7 Journaux
+
+**Serveur syslog** : hôte, port, protocole UDP / TCP / TLS (certificat de l'autorité facultatif), sévérité minimale.
+rsyslog envoie tous les messages de l'appliance au format RFC 5424 (`/etc/rsyslog.d/60-kassette-remote.conf`,
+configuration contrôlée par `rsyslogd -N1` avant redémarrage) ; **Envoyer un message d'essai**. Le journal d'audit y
+part aussi (`kassette-audit`). **Paquet de support** : archive `tar.gz` (configuration sans secrets, journal d'audit,
+état, 5 000 dernières lignes du journal système) pour un diagnostic.
+
+### 7.8 Journal d'audit
+
+`/var/lib/kassette/audit.jsonl` ; chaque entrée porte l'acteur, la méthode (local, oidc, ad, jeton, console), le
+résultat et l'empreinte SHA-256 de la précédente. Filtres **Tout / Réussis / Échecs / Changements / Connexions**,
+**Vérifier la chaîne** (500 dernières entrées affichées).
+
+### 7.9 Sécurité de l'appliance
 
 - `kassette-api` (interface et API) tourne sous l'utilisateur non privilégié `kassette`, avec seulement la capacité
   d'ouvrir le port 443, système de fichiers en lecture seule sauf `/var/lib/kassette`.
 - `kassette-agent` (root) n'écoute que sur `/run/kassette/agent.sock` (0660 root:kassette), vérifie l'identité du
   processus appelant (SO_PEERCRED) et n'exécute qu'une liste fermée d'opérations ; les commandes sont lancées sans
   shell, arguments validés.
-- Journal d'audit : `/var/lib/kassette/audit.jsonl`, chaque entrée porte l'empreinte SHA-256 de la précédente (chaîne
-  vérifiée dans l'onglet Système) ; copie dans syslog (`kassette-audit`).
+- Secrets (TOTP, CHAP, secret du client Keycloak, mot de passe de liaison AD, mot de passe ou jeton SMTP) dans
+  `secrets.json` (0600), jamais renvoyés par l'API (seulement « enregistré : oui / non »).
 - En-têtes HTTP : CSP sans script ni style en ligne, HSTS, `no-store` sur l'API.
-- Console : `kassette-ctl reset-admin` (root) efface le compte administrateur ; un nouveau code d'installation
-  s'affiche. Dans l'OVA, aucun compte n'a de mot de passe : l'accès root à la console passe par le mode de secours de
-  GRUB.
+- API : `/api/v1/…` (les anciens chemins `/api/…` restent acceptés) ; erreurs `{"detail", "key"}`.
+
+### 7.10 Mot de passe oublié : procédure de secours
+
+La même pour toutes les appliances du projet :
+
+1. Ouvrir la console de la VM, se connecter avec le **compte console** `kassette-ops`.
+2. `sudo kassette-ctl reset-admin` : supprime le mot de passe et le secret TOTP du compte administrateur principal,
+   ferme les sessions ouvertes, écrit un nouveau code d'enrôlement, réécrit la bannière et affiche le code ; entrée
+   d'audit `admin.reset` (méthode `console`).
+3. Ouvrir `https://<adresse>/` et reprendre la création du compte par code d'enrôlement (§ 2, « Mot de passe vide
+   dans l'OVF »).
+
+Le compte console `kassette-ops` prend au premier démarrage le mot de passe de la propriété `kassette.admin_password`.
+Il ne peut pas se connecter par SSH avec un mot de passe (SSH : clés seulement, § 7.1) et n'a le droit `sudo` que sur
+`/usr/sbin/kassette-ctl` (`/etc/sudoers.d/kassette-ops`, mot de passe du compte demandé). root reste verrouillé ;
+aucun mot de passe n'est connu de l'éditeur. Mot de passe vide dans l'OVF : le compte console reste verrouillé (le
+compte web créé par code d'enrôlement ne lui donne pas de mot de passe) ; pour garder un secours par la console,
+renseigner `kassette.admin_password` au déploiement.
+
+Autres commandes de la console : `sudo kassette-ctl enroll-code [--new]` (affiche ou renouvelle le code tant
+qu'aucun compte n'existe), `sudo kassette-ctl version`, `sudo kassette-ctl status`.
 
 ## 7bis. Ports et À propos
 
@@ -190,11 +375,14 @@ iSCSI dédié ; pare-feu entre zone d'administration et zone de sauvegarde) et d
 [`ports.md`](ports.md) et dans la page autonome [`kassette-ports.html`](kassette-ports.html), générés par
 `tools/docs/ports.py` depuis `kassette/ports.py`.
 
-En entrée : 443/TCP (interface, TLS), 3260/TCP (iSCSI, CHAP, données non chiffrées), 22/TCP (SSH, facultatif).
-En sortie : DNS 53/UDP+TCP, NTP 123/UDP, DHCP 68→67/UDP et DHCPv6 546→547/UDP en mode DHCP. Aucune connexion de mise
-à jour.
+En entrée : 443/TCP (interface, TLS), 3260/TCP (iSCSI, CHAP, données non chiffrées), 22/TCP (SSH de maintenance,
+clés seulement, facultatif). En sortie : DNS 53/UDP+TCP, NTP 123/UDP, DHCP 68→67/UDP et DHCPv6 546→547/UDP en mode
+DHCP ; selon les réglages : HTTPS 443/TCP (Keycloak, vérification et téléchargement des mises à jour, jetons
+Microsoft), LDAPS 636/TCP (Active Directory), SMTP 25/465/587/TCP (alertes), syslog 514/UDP ou TCP, 6514/TCP (TLS).
+Les mises à jour ne sont cherchées que sur demande.
 
-La page **À propos** (bouton en haut à droite, accessible sans connexion) donne la version du paquet et de l'OVA
+La page **À propos** (pied de la barre latérale et menu utilisateur, accessible sans connexion ; bouton **Vérifier
+les mises à jour** une fois connecté) donne la version du paquet et de l'OVA
 (date de scellement), les auteurs (Gregory Roche et Claude Code), la licence AGPL-3.0-or-later (texte servi à
 `/LICENSE`), le lien de téléchargement du code source de la version en service (`/source/kassette-<version>.tar.gz`,
 article 13 de l'AGPL), le moteur mhVTL (GPL-2.0, source dans `/usr/share/kassette/sources/`) et la devise :
@@ -312,23 +500,29 @@ mêmes schémas avec les valeurs réelles.
 
 | Élément | Rôle |
 |---|---|
-| `kassette-api` | FastAPI + interface (HTML / CSS / JS sans dépendance), HTTPS 443 |
-| `kassette-agent` | moteur root : génère `device.conf`, `library_contents.<id>`, `fabrics.conf`, crée les cartouches (`mktape`), pilote la porte (`vtlcmd`), lit l'inventaire (`mtx` sur `tcm_loop`), l'état de l'export (`mhvtl-fabrics status`) et le journal |
-| `kassette-firstboot` | disque des cartouches, certificat, fichier de configuration du premier démarrage, code d'installation |
+| `kassette-api` | FastAPI + interface (HTML / CSS / JS sans dépendance, icônes Lucide ISC), HTTPS 443 ; sessions, rôles, jetons, Keycloak (PyJWT), Active Directory (ldap3), alertes (smtplib, thread de contrôle chaque minute), mises à jour |
+| `kassette-agent` | moteur root : syslog distant (rsyslog), clés SSH de maintenance, certificat HTTPS, installation des mises à jour ; génère `device.conf`, `library_contents.<id>`, `fabrics.conf`, crée les cartouches (`mktape`), pilote la porte (`vtlcmd`), lit l'inventaire (`mtx` sur `tcm_loop`), l'état de l'export (`mhvtl-fabrics status`) et le journal |
+| `kassette-firstboot` | disque des cartouches, fichier de configuration ou propriétés OVF du premier démarrage, certificat, bannière de la console (code d'enrôlement) |
 | `kassette-firewall` | nftables : 22, 443, 3260 |
 | mhVTL | `vtllibrary@<id>` (changeur), `vtltape@<id>` (lecteurs), `mhvtl-tcmu-handler`, `mhvtl-fabrics` (cibles LIO, ACL, CHAP) |
 
 Correspondances : bibliothèque d'identifiant `10` → changeur mhVTL `10`, lecteurs `11` à `18` ; cible iSCSI
 `<base>.<nom>` ; série du changeur `KS<4 hex de machine-id><n>L0`, lecteur `…D<n>`. Données d'état :
-`/var/lib/kassette/config.json` (configuration sans secrets), `secrets.json` (0600), `audit.jsonl`, `tls/`.
+`/var/lib/kassette/config.json` (configuration sans secrets), `secrets.json` (0600), `auth.json` (état des sessions,
+comptes : dernière connexion), `tokens.json` (empreintes des jetons), `alerts-state.json`, `updates-state.json`,
+`audit.jsonl`, `tls/`.
 
-## 10. Limites de la version 0.1
+## 10. Limites de la version 0.2
 
 - Profils de changeur : IBM 03584L32 et générique ; lecteurs IBM seulement (profils HPE et STK : phase 2).
 - Pas de coffre virtuel, de statistiques, d'injection de pannes, de délais mécaniques ni de LTFS (phases 2 à 4).
-- Pas d'OIDC ni de jetons d'API ; un seul compte administrateur.
-- Pas de mise à jour en ligne : nouvelle version = nouveau paquet ou nouvelle OVA (le fichier de configuration
-  transporte la configuration).
+- Alertes Gmail : mot de passe d'application seulement (pas d'OAuth 2.0 Google ; OAuth 2.0 pour Microsoft 365 et
+  Outlook.com).
+- Keycloak : la confirmation des actions sensibles se fait par une connexion de moins de 15 minutes (pas de
+  ré-authentification forcée dans la fenêtre Keycloak).
+- Les messages communs des appliances (connexion, enrôlement, compte) sont traduits par l'interface à partir de leur
+  clé ; les autres messages de l'API (bibliothèques, cartouches, réseau) restent écrits en anglais dans le code et
+  traduits en français par l'API (`kassette/messages.py`).
 - Une bibliothèque redémarre quand sa forme change ou quand des cartouches sont ajoutées hors porte (la création d'une
   autre bibliothèque ne la redémarre pas).
 
@@ -342,7 +536,17 @@ installation dans une VM à deux disques, `kassette-ctl seal --poweroff` (à la 
 `/boot` et du LV root (blocs réservés compris) et le swap sont remis à zéro (journaux et baux effacés illisibles),
 `e2fsck -fn`, disque reconverti en VMDK streamOptimized, OVF et manifeste mis à jour.
 Tests : `python3 -m pytest tests/unit` (modèle, générateurs mhVTL, fichier de configuration aller-retour avec et sans
-secrets chiffrés, TOTP RFC 6238, analyse de `mtx status`, traductions).
+secrets chiffrés, TOTP RFC 6238, analyse de `mtx status`, traductions, accès administrateur : propriétés OVF, premier
+accès avec et sans double authentification, QR code, profil, messages communs, bannière ; administration : assistant
+par étapes, rôles, comptes locaux, jetons d'API, rôles par groupes Keycloak / AD, connexion AD, alias `/api/v1`,
+alertes, syslog, mises à jour). Captures et parcours réels dans un navigateur : `tools/ui.py acces` (enrôlement,
+TOTP, mot de passe de l'OVF) et `tools/ui.py admin` (pages d'administration, menu utilisateur, Mon compte), en
+français et anglais, clair et sombre.
+
+Propriétés OVF : déclarées sur la VM de construction avant l'export (`tools/vsphere.py export-ova --version <v>`,
+options vApp), puis la `ProductSection` du descripteur exporté est réécrite depuis la même table : libellés et
+descriptions en français avec `ovf:msgid`, version anglaise dans `<Strings xml:lang="en-US">`, type booléen pour
+`kassette.admin_totp`.
 
 Traductions : `python3 tools/i18n-check.py` (lancé aussi par les tests) vérifie que chaque clé de l'interface existe en
 anglais et en français avec les mêmes paramètres, qu'aucune clé n'est inutilisée, qu'aucun texte n'est écrit en dur

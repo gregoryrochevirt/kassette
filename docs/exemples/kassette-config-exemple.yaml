@@ -23,9 +23,12 @@ network:
   gateway: 192.0.2.254
   dns:
   - 192.0.2.1
+  search:
+  - example.com
 admin:
   username: kassette-admin
   password_hash: scrypt$15$8$1$a2Fzc2V0dGUtZXhlbXBsZQ==$0K9IQZfB/jiOXg2hueHmXzDYlv8CltKzt4h1Eb3HPDw=
+  totp: true
 iscsi:
   portals:
   - 192.0.2.20:3260

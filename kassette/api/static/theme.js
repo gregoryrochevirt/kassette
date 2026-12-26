@@ -2,7 +2,8 @@
    (auto / light / dark), « auto » suit prefers-color-scheme du système, en direct. */
 (function () {
   'use strict';
-  var KEY = 'kassette-theme';
+  var KEY = 'kassette.theme';
+  try { if (!localStorage.getItem(KEY) && localStorage.getItem('kassette-theme')) localStorage.setItem(KEY, localStorage.getItem('kassette-theme')); } catch (e) { /* stockage refusé */ }
   var mq = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
   function pref() {
     try { var v = localStorage.getItem(KEY); return v === 'light' || v === 'dark' ? v : 'auto'; } catch (e) { return 'auto'; }

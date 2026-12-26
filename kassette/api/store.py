@@ -87,7 +87,12 @@ def remove(name: str):
         pass
 
 
-def audit(actor: str, action: str, detail: dict | None = None, ip: str | None = None):
+def audit(actor: str, action: str, detail: dict | None = None, ip: str | None = None, method: str | None = None):
+    """Entrée du journal d'audit : acteur, méthode (local, oidc, ad, token, console, système), action, détail,
+    résultat (failure pour auth.refus et les actions *.failed), adresse."""
+    method = method or getattr(actor, 'method', None) or (detail or {}).get('method')
+    result = 'failure' if action == 'auth.refus' or action.endswith('.failed') else 'success'
+    actor = str(actor)
     with LOCK:
         p = _path('audit.jsonl')
         prev = '0' * 64
@@ -101,8 +106,8 @@ def audit(actor: str, action: str, detail: dict | None = None, ip: str | None = 
                     prev = json.loads(last[-1]).get('hash', prev)
         except (FileNotFoundError, ValueError):
             pass
-        e = {'ts': int(time.time()), 'actor': actor, 'action': action, 'detail': detail or {}, 'ip': ip,
-             'prev': prev}
+        e = {'ts': int(time.time()), 'actor': actor, 'method': method, 'action': action, 'detail': detail or {},
+             'result': result, 'ip': ip, 'prev': prev}
         e['hash'] = hashlib.sha256(json.dumps(e, sort_keys=True).encode()).hexdigest()
         with open(p, 'a', encoding='utf-8') as f:
             f.write(json.dumps(e, ensure_ascii=False) + '\n')

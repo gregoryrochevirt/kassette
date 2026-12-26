@@ -40,6 +40,8 @@ def interfaces_text(net: Network, iface: str) -> str:
             lines.append(f'    gateway {net.gateway}')
         if net.dns:
             lines.append('    dns-nameservers ' + ' '.join(net.dns))
+        if net.search:
+            lines.append('    dns-search ' + ' '.join(net.search))
     return '\n'.join(lines) + '\n'
 
 
@@ -80,8 +82,9 @@ def apply_system(system: dict, network: dict | None = None) -> dict:
             run(['ip', 'addr', 'flush', 'dev', iface], check=False)
             run(['ifup', iface], check=False, timeout=90)
         rep['network'] = {'interface': iface, 'mode': n.mode, 'address': n.address}
-        if n.mode == 'static' and n.dns:
-            _write('/etc/resolv.conf', ''.join(f'nameserver {d}\n' for d in n.dns))
+        if n.mode == 'static' and (n.dns or n.search):
+            _write('/etc/resolv.conf', (f'search {" ".join(n.search)}\n' if n.search else '')
+                   + ''.join(f'nameserver {d}\n' for d in n.dns))
     return rep
 
 
@@ -96,5 +99,19 @@ def info() -> dict:
     except ValueError:
         pass
     up = float(open('/proc/uptime').read().split()[0])
+    mem = {}
+    for l in open('/proc/meminfo').read().splitlines():
+        k, _, v = l.partition(':')
+        if k in ('MemTotal', 'MemAvailable'):
+            mem[k] = int(v.split()[0]) * 1024
+    osname = ''
+    try:
+        for l in open('/etc/os-release').read().splitlines():
+            if l.startswith('PRETTY_NAME='):
+                osname = l.split('=', 1)[1].strip('"')
+    except OSError:
+        pass
+    synced = 'yes' in run(['timedatectl', 'show', '-p', 'NTPSynchronized', '--value'], check=False).strip()
     return {'hostname': socket.gethostname(), 'addresses': addrs, 'uptime': int(up),
-            'kernel': os.uname().release, 'load': os.getloadavg()}
+            'kernel': os.uname().release, 'load': os.getloadavg(), 'os': f'{osname} · Linux {os.uname().release}',
+            'mem_total': mem.get('MemTotal'), 'mem_available': mem.get('MemAvailable'), 'time_synced': synced}

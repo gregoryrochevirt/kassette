@@ -1,5 +1,5 @@
 [Unit]
-Description=kassette - cartridge disk, certificate, first-boot configuration file, setup code on the console (idempotent)
+Description=kassette - cartridge disk, first-boot configuration file or OVF properties, certificate, console banner (idempotent)
 After=kassette-agent.service network-online.target
 Wants=kassette-agent.service network-online.target
 Before=kassette-api.service getty@tty1.service mhvtl.target

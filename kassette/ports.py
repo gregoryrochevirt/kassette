@@ -22,7 +22,8 @@ FLOWS: list[dict] = [
     {'id': 'ssh', 'port': '22', 'proto': 'TCP', 'dir': 'in', 'required': False, 'encrypted': True,
      'src': ['Administrator workstation', "Poste de l'administrateur"],
      'dst': ['kassette appliance', 'appliance kassette'],
-     'service': ['SSH (maintenance; no account is open in the OVA)', "SSH (maintenance ; aucun compte n'est ouvert dans l'OVA)"],
+     'service': ['SSH (maintenance account kassette-ops, keys only: Administration > Access & security)',
+                 'SSH (compte de maintenance kassette-ops, clés seulement : Administration > Accès & sécurité)'],
      'change': ['/etc/ssh/sshd_config (Port), then the firewall', '/etc/ssh/sshd_config (Port), puis le pare-feu']},
     {'id': 'dns', 'port': '53', 'proto': 'UDP+TCP', 'dir': 'out', 'required': False, 'encrypted': False,
      'src': ['kassette appliance', 'appliance kassette'], 'dst': ['DNS server', 'Serveur DNS'],
@@ -43,14 +44,39 @@ FLOWS: list[dict] = [
      'src': ['kassette appliance', 'appliance kassette'], 'dst': ['DHCPv6 server', 'Serveur DHCPv6'],
      'service': ['IPv6 address by DHCPv6, if the network offers it', "Adresse IPv6 par DHCPv6, si le réseau l'offre"],
      'change': ['Web interface, System > network: static mode', 'Interface web, Système > réseau : mode fixe']},
+    {'id': 'https-out', 'port': '443', 'proto': 'TCP', 'dir': 'out', 'required': False, 'encrypted': True,
+     'src': ['kassette appliance', 'appliance kassette'],
+     'dst': ['Keycloak, update source (GitHub, GitLab, HTTP server), Microsoft identity platform',
+             'Keycloak, source des mises à jour (GitHub, GitLab, serveur HTTP), plateforme d\'identité Microsoft'],
+     'service': ['Keycloak (OIDC) sign-in, update check and download (on request), OAuth 2.0 tokens for e-mail alerts',
+                 'Connexion Keycloak (OIDC), vérification et téléchargement des mises à jour (sur demande), jetons OAuth 2.0 des alertes'],
+     'change': ['Web interface, Administration > Access & security / Updates / Alerts',
+                'Interface web, Administration > Accès & sécurité / Mises à jour / Alertes']},
+    {'id': 'ldaps', 'port': '636', 'proto': 'TCP', 'dir': 'out', 'required': False, 'encrypted': True,
+     'src': ['kassette appliance', 'appliance kassette'], 'dst': ['Active Directory domain controllers',
+                                                             'Contrôleurs de domaine Active Directory'],
+     'service': ['Active Directory sign-in (LDAPS)', 'Connexion Active Directory (LDAPS)'],
+     'change': ['Web interface, Administration > Access & security > Active Directory (servers ldaps://host:port)',
+                'Interface web, Administration > Accès & sécurité > Active Directory (serveurs ldaps://hôte:port)']},
+    {'id': 'smtp', 'port': '25 / 465 / 587', 'proto': 'TCP', 'dir': 'out', 'required': False, 'encrypted': True,
+     'src': ['kassette appliance', 'appliance kassette'], 'dst': ['Mail server (relay, Gmail, Microsoft 365)',
+                                                             "Serveur d'envoi (relais, Gmail, Microsoft 365)"],
+     'service': ['E-mail alerts and scheduled report (STARTTLS or TLS; 25 without encryption only towards a relay)',
+                 'Alertes par e-mail et rapport programmé (STARTTLS ou TLS ; 25 sans chiffrement seulement vers un relais)'],
+     'change': ['Web interface, Administration > Alerts', 'Interface web, Administration > Alertes']},
+    {'id': 'syslog', 'port': '514 / 6514', 'proto': 'UDP+TCP', 'dir': 'out', 'required': False, 'encrypted': False,
+     'src': ['kassette appliance', 'appliance kassette'], 'dst': ['Syslog server', 'Serveur syslog'],
+     'service': ['Log forwarding (RFC 5424): 514 UDP or TCP, 6514 TCP with TLS',
+                 'Envoi des journaux (RFC 5424) : 514 UDP ou TCP, 6514 TCP avec TLS'],
+     'change': ['Web interface, Administration > Logs', 'Interface web, Administration > Journaux']},
 ]
 
 # ce qui n'ouvre aucun port vers l'extérieur (affiché sous le tableau)
 NOTES: list[list[str]] = [
     ['ICMP and ICMPv6 (ping, path MTU) are accepted.', 'ICMP et ICMPv6 (ping, MTU du chemin) sont acceptés.'],
-    ['No outgoing connection for updates: automatic APT updates are disabled; a new version is a new package or OVA.',
-     'Aucune connexion sortante pour des mises à jour : les mises à jour APT automatiques sont désactivées ; '
-     'une nouvelle version = un nouveau paquet ou une nouvelle OVA.'],
+    ['Updates are checked only on request (Administration > Updates); automatic APT updates are disabled.',
+     'Les mises à jour ne sont vérifiées que sur demande (Administration > Mises à jour) ; les mises à jour APT '
+     'automatiques sont désactivées.'],
     ['Local only, not reachable from the network: kassette-agent (Unix socket /run/kassette/agent.sock), '
      'chronyd control port 323/UDP on 127.0.0.1 and ::1.',
      'Locaux seulement, injoignables depuis le réseau : kassette-agent (socket Unix /run/kassette/agent.sock), '

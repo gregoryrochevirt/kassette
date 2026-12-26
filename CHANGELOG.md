@@ -5,15 +5,93 @@ All notable changes to kassette are listed here. Format: [Keep a Changelog](http
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-26
+
+Administrator access aligned on the rule shared by the appliances of the project (kstore 1.7.4 is the reference),
+and administration aligned on the common administration standard of the local applications (sidebar, roles,
+Keycloak, Active Directory, API tokens, updates, alerts, syslog).
+
 ### Added
+- **First start wizard**: card with the steps Enrolment code → Administrator account → Two-factor authentication →
+  Machine → Central access → Done (only the steps that apply, numbered in sequence; green tick once passed),
+  language and theme selectors in the card header. API `/api/v1/setup/status`, `start` (`{code}` returns a session),
+  `account`, `totp`, `machine`, `access`, `finish`; the former combined form is still accepted.
+- **Sidebar navigation**: Tape library group (Dashboard, Libraries, Command log), then Administration in the order of
+  the standard: Access & security, Settings, System, Updates, Configuration, Alerts, Logs, Audit log, Ports; About at
+  the foot. Lucide icons (ISC, `static/icons.svg`, `vendor/lucide/LICENSE`).
+- **User menu**: My account, Language, Theme (Automatic / Light / Dark), About, Sign out (`kassette.lang` /
+  `kassette.theme` in the browser, former keys migrated).
+- **Roles** Reader / Operator / Administrator on every API route (HTTP 403, key `acces.role`); entries and buttons
+  outside the role are hidden.
+- **Access & security** page: Keycloak (OIDC, authorization code with PKCE, ID token checked against the JWKS,
+  audience, issuer and nonce; groups claim mapped to roles, defaults `dl-kassette-fc` / `-rw` / `-ro`), Active
+  Directory (LDAPS only, server pool, bind account, recursive group lookup, optional CA certificate), additional
+  local accounts with their role and own TOTP, API tokens (`kst_…`, shown once, SHA-256 stored, role, expiry,
+  revocation, `Authorization: Bearer`), maintenance SSH keys of the `kassette-ops` account. Test buttons for Keycloak
+  and AD.
+- **Settings** page (iSCSI export) and **System** page with the Machine, Machine settings, Network, HTTPS certificate
+  (regenerate the self-signed one or import a PEM certificate and key, key/certificate match checked) and Power
+  cards.
+- **Updates** page: GitHub release (default), GitLab release, HTTP(S) `latest.json` or uploaded `.deb`; checked on
+  request only; SHA-256 required; installed by the root engine outside the kassette services (`systemd-run`),
+  without dpkg questions (locally modified configuration files kept), log shown in the page. The release assets now include `kassette_<version>_all.deb`.
+- **Alerts** page: e-mail when a problem appears and when it is resolved (checked every minute: mhVTL daemons, iSCSI
+  export, engine, cartridge disk space, audit chain, certificate expiry, available update), daily or weekly report;
+  SMTP relay, Gmail (app password), Microsoft 365 and Outlook.com (password or OAuth 2.0 device code flow); test
+  e-mail.
+- **Logs** page: remote syslog through rsyslog (UDP, TCP or TLS, RFC 5424, minimum severity, test message) and
+  support bundle (`tar.gz`).
+- **Audit log** page: method (local, oidc, ad, token, console) and result of every entry, filters All / Successful /
+  Failures / Changes / Sign-ins, chain check.
+- Configuration file sections `access`, `alerts`, `syslog`, `updates` (secrets encrypted like the others).
+- Package dependencies: `python3-ldap3`, `python3-jwt`, `rsyslog`, `rsyslog-gnutls`.
+- Ports page: outgoing HTTPS 443, LDAPS 636, SMTP 25/465/587, syslog 514/6514.
+- OVF properties `kassette.hostname`, `ntp`, `ip`, `gateway`, `dns`, `domain`, `admin_user` (default
+  `kassette-admin`), `admin_password` (password type), `admin_totp` (boolean, unchecked), in the categories System,
+  Network and Administrator account, followed by `kassette.config` and `kassette.passphrase` (Configuration file).
+  French labels and descriptions with `ovf:msgid`, English text in `<Strings xml:lang="en-US">` (the ProductSection
+  of the exported descriptor is rewritten by `tools/vsphere.py export-ova`). Read on first boot when no
+  configuration file is given; a host name with a domain sets the DNS search domain and goes into the certificate.
+- Optional two-factor authentication: account created with or without TOTP (OVF property, **Enable two-factor
+  authentication (TOTP)** box of the enrolment page, unchecked by default); sign-in with the password only when it is
+  off; sensitive actions then ask for the account password. `admin.totp` in the configuration file (default `true`).
+- **Enable two-factor authentication** screen: server-side SVG QR code (python3-qrcode, `border=2`, required), secret
+  in groups of 4 with its help text, collapsed `otpauth://` URI.
+- **My account** (user menu): change the password, enable two-factor authentication (password, QR code, code),
+  disable it (valid code required). An OVF password triggers an offer to change it at the first sign-in (not
+  blocking).
+- Console account `kassette-ops`: takes the `kassette.admin_password` value on first boot; `sudo` limited to
+  `/usr/sbin/kassette-ctl` (`/etc/sudoers.d/kassette-ops`, shipped by the package); removed from the `sudo` group and
+  left without password when sealing the OVA.
+- `kassette-ctl enroll-code [--new]` and `kassette-ctl version`.
+- Common messages of the appliances (`auth.refus`, `auth.totp_requis`, `auth.totp_faux`, `auth.trop_essais`,
+  `auth.session`, `enrol.*`, `compte.*`, `totp.*`, `console.*`): French and English text in `kassette/messages.py`
+  (`MSG`), returned by the API with their key and translated by the interface from the key.
+- Network: DNS search domains (`network.search`, System page, static address).
 - About page: link to the public repository (https://github.com/gregoryrochevirt/kassette); `/api/about` returns
   `repository_url`.
+
+### Changed
+- Console banner in French and English: version, address, certificate fingerprint, administrator account, enrolment
+  code while no account exists, recovery procedure; rewritten on every boot, after the account is created from the
+  interface and after `reset-admin`.
+- Enrolment code (formerly setup code): `XXXX-XXXX-XXXX-XXXX` (16 upper-case hexadecimal digits).
+- `kassette-ctl reset-admin` also closes the open sessions, writes a new enrolment code and the audit entry
+  `admin.reset` (actor `console`).
+- Administrator user name: `^[a-z][a-z0-9_-]{2,31}$` (3 to 32 characters, no dot), the same in the OVF, the API and
+  the interface.
+- Throttling: 5 failed attempts in 5 minutes per address (was 8).
+- First boot creates the certificate after reading the configuration file / OVF properties (host name included).
+- Documentation: the recovery procedure no longer goes through the GRUB rescue mode.
+- API under `/api/v1/…` (former `/api/…` paths kept as aliases); errors `{detail, key}`; sensitive actions of a
+  Keycloak session require a sign-in less than 15 minutes old (key `auth.reauth`).
+- The top tabs are replaced by the sidebar; the administrator account card of the System page moves to My account.
 
 ### Fixed
 - `kassette-ctl seal` now leaves no trace of the build network in the OVA: journald switches to volatile storage
   until power-off, the on-disk journal, the Debian installer logs (`/var/log/installer`), the VMware Tools logs and
   the login records are removed, as is the installer cache `/var/cache/kassette-install` (it held the SSH key of
-  the build machine); the dhcpcd identity (DUID and stable-address secret) is removed so each appliance
+  the build machine), as are the rsyslog text logs (`/var/log/syslog`, `auth.log`…, rsyslog stopped first); the dhcpcd identity (DUID and stable-address secret) is removed so each appliance
   gets its own; the free space of `/` and `/boot` is overwritten with zeros, so deleted logs and leases cannot be
   read back from the exported disk; the network is brought down, dhcpcd stopped and `/etc/resolv.conf` emptied before that (ext4 reserved clusters
   are released while zeroing), so the build

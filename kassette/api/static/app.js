@@ -1,5 +1,6 @@
-/* kassette — interface web (SPA sans dépendance). Routes : #/ (tableau de bord), #/libraries, #/library/<id>,
-   #/journal, #/config, #/system. */
+/* kassette — interface web (SPA sans dépendance). Routes : #/ (tableau de bord), #/libraries, #/library/<id>, #/journal ;
+   Administration (ordre commun des applis) : #/access, #/settings, #/system, #/updates, #/config, #/alerts, #/logs,
+   #/audit, #/ports ; #/about au pied du menu. */
 (function () {
   'use strict';
   const K = window.K = window.K || {};
@@ -26,10 +27,13 @@
     const opt = {method, headers: {'X-Kassette-Lang': K.lang()}, credentials: 'same-origin'};
     if (body !== undefined) { opt.headers['Content-Type'] = 'application/json'; opt.body = JSON.stringify(body); }
     const r = await fetch(url, opt);
-    if (r.status === 401 && !url.startsWith('/api/login') && !url.startsWith('/api/setup')) { me = null; route(); throw new Error(t('session_expired')); }
     const ct = r.headers.get('content-type') || '';
     const data = ct.includes('json') ? await r.json() : await r.text();
+    // session expirée : retour à la connexion (pas pour la connexion, l'assistant, ni une confirmation demandée)
+    if (r.status === 401 && me && !/\/(auth|setup)\//.test(url) && !(data && data.key && data.key !== 'auth.session')) { me = null; route(); throw new Error(t('msg_auth_session')); }
     if (!r.ok) {
+      // messages communs des appliances : traduits par l'interface à partir de leur clé (auth.refus…)
+      if (data && data.key) { const e = new Error(msgText(data.key, data.params, data.detail)); e.key = data.key; throw e; }
       let d = data && data.detail !== undefined ? data.detail : data;
       if (Array.isArray(d)) d = d.map(x => (x.loc || []).slice(1).join('.') + (K.lang() === 'fr' ? ' : ' : ': ') + x.msg).join('\n');
       throw new Error(typeof d === 'string' ? d : JSON.stringify(d));
@@ -37,6 +41,10 @@
     return data;
   }
   K.api = api;
+
+  function msgText(key, params, fallback) {
+    return K.i18nDict['msg_' + key.replace('.', '_')] ? t('msg_' + key.replace('.', '_'), params) : (fallback || key);
+  }
 
   function toast(msg, err) {
     const el = $('#toast');
@@ -83,78 +91,351 @@
   }
   function when(ts) { return new Date(ts * 1000).toLocaleString(K.lang()); }
 
-  // ------------------------------------------------------------------ chrome
-  const TABS = [['#/', 'dashboard'], ['#/libraries', 'libraries'], ['#/journal', 'journal'], ['#/config', 'configuration'], ['#/system', 'system'], ['#/ports', 'ports']];
+  // ------------------------------------------------------------------ chrome : barre latérale, menu utilisateur
+  // (socle d'administration des applis : groupe Administration en dernier, ordre et libellés communs, À propos au pied)
+  const SVGNS = 'http://www.w3.org/2000/svg';
+  function icon(name, cls) {
+    const s = document.createElementNS(SVGNS, 'svg');
+    s.setAttribute('class', 'ico' + (cls ? ' ' + cls : ''));
+    s.setAttribute('aria-hidden', 'true');
+    const u = document.createElementNS(SVGNS, 'use');
+    u.setAttribute('href', '/static/icons.svg#i-' + name);
+    s.append(u);
+    return s;
+  }
+  const RANK = {reader: 1, operator: 2, admin: 3};
+  const can = role => !!me && RANK[me.role] >= RANK[role];
+  // [route, clé de libellé, icône, rôle minimum]
+  const NAV = [
+    ['library_group', [['#/', 'dashboard', 'layout-dashboard', 'reader'], ['#/libraries', 'libraries', 'boxes', 'reader'],
+      ['#/journal', 'journal', 'terminal', 'reader']]],
+    ['administration', [['#/access', 'nav_access', 'shield-check', 'admin'], ['#/settings', 'nav_settings', 'settings', 'admin'],
+      ['#/system', 'system', 'server-cog', 'reader'], ['#/updates', 'nav_updates', 'circle-arrow-up', 'reader'],
+      ['#/config', 'configuration', 'archive', 'admin'], ['#/alerts', 'nav_alerts', 'bell', 'admin'],
+      ['#/logs', 'nav_logs', 'file-text', 'admin'], ['#/audit', 'nav_audit', 'scroll-text', 'reader'],
+      ['#/ports', 'ports', 'ethernet-port', 'reader']]]];
   function chrome() {
-    const nav = $('#tabs');
+    const nav = $('#nav'), side = $('#side'), um = $('#usermenu');
     nav.innerHTML = '';
-    if (!me) return;
+    $('#side-foot').innerHTML = '';
+    const inside = !!me && !me.wizard_pending;          // assistant en cours : ni menu ni barre latérale
+    document.body.classList.toggle('signed-in', inside);
+    side.hidden = !inside;
+    um.hidden = !inside;
+    if (!inside) return;
     const cur = location.hash || '#/';
-    TABS.forEach(([href, key]) => {
-      const on = href === '#/' ? cur === '#/' || cur === '' : cur.startsWith(href) || (key === 'libraries' && cur.startsWith('#/library'));
-      nav.append(h('a', {href, class: on ? 'on' : ''}, t(key)));
+    NAV.forEach(([grp, items]) => {
+      const vis = items.filter(i => can(i[3]));
+      if (!vis.length) return;
+      nav.append(h('div', {class: 'nav-group', text: t(grp)}));
+      vis.forEach(([href, key, ic]) => {
+        const on = href === '#/' ? cur === '#/' || cur === '' : cur === href || cur.startsWith(href + '/') || (key === 'libraries' && cur.startsWith('#/library/'));
+        nav.append(h('a', {href, class: on ? 'on' : ''}, icon(ic), h('span', {text: t(key)})));
+      });
     });
+    $('#side-foot').append(h('a', {href: '#/about', class: cur === '#/about' ? 'on' : ''}, icon('info'), h('span', {text: t('about')})));
     $('#host').textContent = me.hostname;
-    $('#logout').hidden = false;
+    const ub = $('#userbtn');
+    ub.innerHTML = '';
+    ub.append(icon('user'), h('span', {text: me.user}), icon('chevron-down', 'ico-sm'));
+  }
+  // menu utilisateur : Mon compte, Langue, Thème, À propos, Déconnexion (dans cet ordre)
+  function userMenu() {
+    const pop = $('#userpop'), ub = $('#userbtn');
+    const closeMenu = () => { pop.hidden = true; ub.setAttribute('aria-expanded', 'false'); };
+    ub.onclick = e => {
+      e.stopPropagation();
+      if (!pop.hidden) return closeMenu();
+      pop.innerHTML = '';
+      const item = (ic, label, fn, extra) => h('button', {type: 'button', role: 'menuitem', class: 'mi' + (extra ? ' ' + extra : ''), onclick: () => { closeMenu(); fn(); }}, icon(ic), h('span', {text: label}));
+      const choice = (label, on, fn) => h('button', {type: 'button', role: 'menuitemradio', 'aria-checked': on ? 'true' : 'false', class: 'mi sub' + (on ? ' on' : ''), onclick: () => { closeMenu(); fn(); }}, h('span', {text: label}));
+      const th = window.KTheme.get();
+      pop.append(item('user', t('my_account'), () => accountDialog()),
+        h('div', {class: 'mh'}, icon('globe'), h('span', {text: t('language')})),
+        choice(t('lang_fr'), K.lang() === 'fr', () => setLang('fr')), choice(t('lang_en'), K.lang() === 'en', () => setLang('en')),
+        h('div', {class: 'mh'}, icon('sliders-horizontal'), h('span', {text: t('theme')})),
+        choice(t('theme_auto'), th === 'auto', () => window.KTheme.set('auto')), choice(t('theme_light'), th === 'light', () => window.KTheme.set('light')),
+        choice(t('theme_dark'), th === 'dark', () => window.KTheme.set('dark')),
+        item('info', t('about'), () => { location.hash = '#/about'; }),
+        item('log-out', t('logout'), async () => { try { await api('POST', '/api/v1/auth/logout'); } catch (x) { /* session déjà close */ } me = null; route(); }));
+      pop.hidden = false;
+      ub.setAttribute('aria-expanded', 'true');
+    };
+    document.addEventListener('click', e => { if (!pop.hidden && !pop.contains(e.target)) closeMenu(); });
+  }
+  function setLang(l) { K.setLang(l); translateStatic(); route(); }
+  // sélecteurs de langue et de thème de l'en-tête de la carte (connexion, assistant)
+  function cardPrefs() {
+    const ls = sel('lang', [['fr', 'FR'], ['en', 'EN']], K.lang());
+    ls.setAttribute('aria-label', t('language'));
+    ls.onchange = () => setLang(ls.value);
+    const th = sel('theme', [['auto', t('theme_auto')], ['light', t('theme_light')], ['dark', t('theme_dark')]], window.KTheme.get());
+    th.setAttribute('aria-label', t('theme'));
+    th.onchange = () => window.KTheme.set(th.value);
+    [ls, th].forEach(x => x.removeAttribute('name'));
+    ls.id = 'lang'; th.id = 'theme';
+    return h('div', {class: 'prefs'}, ls, th);
   }
   function translateStatic() {
     document.querySelectorAll('[data-i18n]').forEach(e => { e.textContent = t(e.dataset.i18n); });
     document.querySelectorAll('[data-i18n-aria]').forEach(e => { e.setAttribute('aria-label', t(e.dataset.i18nAria)); });
+    document.documentElement.lang = K.lang();
     document.title = 'kassette — ' + t('appliance_title');
   }
 
-  // ------------------------------------------------------------------ connexion et première installation
-  async function loginPage() {
-    const s = await api('GET', '/api/setup');
-    $('#host').textContent = s.hostname;
-    main.innerHTML = '';
-    if (s.firstboot) {
-      main.append(h('div', {class: s.firstboot.applied ? 'okbox' : 'warnbox login-note'},
-        s.firstboot.applied ? t('firstboot_applied') + ' (' + s.firstboot.source + ')'
-                            : t('firstboot_failed') + ' (' + s.firstboot.source + ') : ' + (s.firstboot.error || '')));
+  // ------------------------------------------------------------------ connexion et assistant « Premier démarrage »
+  // (règle commune : code d'enrôlement de la console, double authentification facultative, QR code ; frise d'étapes)
+  const STEP_LABEL = {code: 'step_code', account: 'step_account', totp: 'step_totp', machine: 'step_machine', access: 'step_access', done: 'step_done'};
+  function wizardCard(steps, cur, hostname, ...body) {
+    const fr = h('ol', {class: 'steps'});
+    steps.forEach((s, i) => fr.append(h('li', {class: s === cur ? 'on' : steps.indexOf(cur) > i ? 'done' : ''}, h('span', {class: 'n', text: String(i + 1)}), h('span', {text: t(STEP_LABEL[s])}))));
+    return h('div', {class: 'card wizard'},
+      h('div', {class: 'card-head'}, h('img', {src: '/static/logo.svg', alt: '', width: 30, height: 30}),
+        h('div', {}, h('div', {class: 'wt', text: t('first_start')}), h('div', {class: 'muted small', text: 'kassette · ' + hostname})), h('span', {class: 'spacer'}), cardPrefs()),
+      h('div', {class: 'wiz-body'}, fr, h('div', {class: 'wiz-main'}, ...body)));
+  }
+  function loginCard(hostname, ...body) {
+    return h('div', {class: 'card login'},
+      h('div', {class: 'card-head'}, h('img', {src: '/static/logo.svg', alt: '', width: 30, height: 30}),
+        h('div', {}, h('div', {class: 'wt', text: 'kassette'}), h('div', {class: 'muted small', text: hostname})), h('span', {class: 'spacer'}), cardPrefs()),
+      ...body);
+  }
+  function firstbootNote(s) {
+    if (s.firstboot && s.firstboot.source === 'ovf-properties') {
+      // propriétés OVF communes : seule une erreur est signalée (le compte rendu normal est la bannière de la console)
+      return !s.firstboot.applied ? h('div', {class: 'warnbox login-note'}, t('ovf_properties_failed') + K.colon() + (s.firstboot.error || '')) : '';
     }
-    if (s.mode !== 'done') return setupPage(s);
-    const f = h('form', {class: 'card login'},
-      h('h1', {text: t('sign_in')}),
-      field(t('username'), inp('username', s.username, {autocomplete: 'username', required: true})),
+    if (s.firstboot) {
+      return h('div', {class: s.firstboot.applied ? 'okbox login-note' : 'warnbox login-note'},
+        s.firstboot.applied ? t('firstboot_applied') + ' (' + s.firstboot.source + ')'
+                            : t('firstboot_failed') + ' (' + s.firstboot.source + ') : ' + (s.firstboot.error || ''));
+    }
+    return '';
+  }
+  function show(...els) { main.innerHTML = ''; main.append(...els.filter(Boolean)); const f = main.querySelector('input:not([type=checkbox]),textarea'); if (f) f.focus(); }
+
+  async function loginPage() {
+    const s = await api('GET', '/api/v1/setup/status');
+    $('#host').textContent = s.hostname;
+    const err = (location.hash.match(/err=([a-z_.]+)/) || [])[1];
+    if (err) { toast(msgText(err), true); history.replaceState(null, '', '#/'); }
+    if (s.mode === 'code') return wizCode(s);
+    const code = field(t('totp_code_app'), inp('totp', '', {inputmode: 'numeric', autocomplete: 'one-time-code', pattern: '[0-9]{6}', maxlength: 6}));
+    code.hidden = true;
+    const f = h('form', {},
+      h('h1', {text: s.mode === 'password' ? t('step_account') : t('sign_in')}),
+      s.mode === 'password' ? h('p', {class: 'muted', text: t('first_sign_in_help')}) : '',
+      field(t('username'), inp('username', s.mode === 'password' ? s.username : '', {autocomplete: 'username', required: true})),
       field(t('password'), inp('password', '', {type: 'password', autocomplete: 'current-password', required: true})),
-      field(t('totp_code'), inp('totp', '', {inputmode: 'numeric', autocomplete: 'one-time-code', pattern: '[0-9]{6}', required: true})),
-      h('div', {class: 'actions', style: null}, h('button', {class: 'btn', type: 'submit'}, t('sign_in'))));
+      code,
+      h('div', {class: 'actions'}, h('button', {class: 'btn', type: 'submit'}, s.mode === 'password' ? t('continue') : t('sign_in'))));
     f.onsubmit = async e => {
       e.preventDefault();
-      try { await api('POST', '/api/login', form(f)); await start(); } catch (x) { toast(x.message, true); }
+      const v = form(f);
+      try {
+        if (s.mode === 'password') {
+          const r = await api('POST', '/api/v1/setup/account', {username: v.username, password: v.password, totp: true});
+          return wizTotp(s, r);
+        }
+        await api('POST', '/api/v1/auth/login', v); await start();
+      } catch (x) {
+        if (x.key === 'auth.totp_requis') { code.hidden = false; code.querySelector('input').focus(); }
+        toast(x.message, true);
+      }
     };
-    main.append(f);
+    const sso = s.methods && s.methods.oidc ? h('div', {class: 'sso'}, h('div', {class: 'or', text: t('or')}), h('a', {class: 'btn secondary block', href: '/auth/oidc'}, t('sign_in_keycloak'))) : '';
+    const hint = s.methods && s.methods.ad ? h('p', {class: 'muted small', text: t('sign_in_ad_hint')}) : '';
+    if (s.mode === 'password') return show(wizardCard(s.steps, 'account', s.hostname, firstbootNote(s), f));
+    show(h('div', {class: 'center'}, loginCard(s.hostname, firstbootNote(s), f, hint, sso)));
   }
 
-  function setupPage(s) {
-    const f = h('form', {class: 'card login'},
-      h('h1', {text: t('first_setup')}),
-      h('p', {class: 'muted', text: s.mode === 'code' ? t('setup_code_help') : t('setup_password_help')}),
-      s.mode === 'code' ? field(t('setup_code'), inp('code', '', {required: true, autocomplete: 'off'})) : '',
-      field(t('username'), inp('username', s.username, {required: true})),
+  // étape 1 : code d'enrôlement (console de la VM)
+  function wizCode(s) {
+    const f = h('form', {}, h('h1', {text: t('step_code')}), h('p', {class: 'muted', text: t('setup_code_help')}),
+      field(t('setup_code'), inp('code', '', {required: true, autocomplete: 'off', placeholder: 'XXXX-XXXX-XXXX-XXXX', class: 'mono'})),
+      h('div', {class: 'actions'}, h('button', {class: 'btn', type: 'submit'}, t('continue'))));
+    f.onsubmit = async e => {
+      e.preventDefault();
+      try { const r = await api('POST', '/api/v1/setup/start', {code: form(f).code}); wizAccount(s, r.session); } catch (x) { toast(x.message, true); }
+    };
+    show(h('div', {class: 'center'}, wizardCard(s.steps, 'code', s.hostname, firstbootNote(s), f)));
+  }
+
+  // étape 2 : compte administrateur (identifiant prérempli, mot de passe + confirmation, case TOTP cochée d'office)
+  function wizAccount(s, session) {
+    const avec = h('input', {type: 'checkbox', name: 'totp', checked: true});
+    const f = h('form', {}, h('h1', {text: t('step_account')}),
+      field(t('username'), inp('username', s.username, {required: true, autocomplete: 'username', pattern: '[a-z][a-z0-9_\\-]{2,31}'})),
+      h('p', {class: 'muted small', text: t('msg_compte_identifiant')}),
       field(t('password_12'), inp('password', '', {type: 'password', minlength: 12, required: true, autocomplete: 'new-password'})),
-      h('div', {class: 'actions'}, h('button', {class: 'btn', type: 'submit'}, t('next'))));
+      field(t('password_confirm'), inp('password2', '', {type: 'password', minlength: 12, required: true, autocomplete: 'new-password'})),
+      h('label', {class: 'check'}, avec, t('totp_enable')),
+      h('p', {class: 'muted small', text: t('totp_enable_help')}),
+      h('div', {class: 'actions'}, h('button', {class: 'btn', type: 'submit'}, t('continue'))));
+    const steps = () => s.steps.filter(x => x !== 'totp' || avec.checked);
+    avec.onchange = () => { const n = wizardCard(steps(), 'account', s.hostname, f); main.querySelector('.wizard').replaceWith(n); };
+    f.onsubmit = async e => {
+      e.preventDefault();
+      const v = form(f);
+      if (v.password !== v.password2) { toast(t('msg_compte_mdp_differents'), true); return; }
+      try {
+        const r = await api('POST', '/api/v1/setup/account', Object.assign({session}, v));
+        if (r.done) { await start(); return; }
+        wizTotp(Object.assign({}, s, {steps: steps()}), r);
+      } catch (x) { toast(x.message, true); }
+    };
+    show(h('div', {class: 'center'}, wizardCard(steps(), 'account', s.hostname, f)));
+  }
+
+  // QR code (SVG produit par le serveur, sans script ni foreignObject), secret par groupes de 4, URI repliée
+  function qrBlock(r) {
+    const q = h('div', {class: 'qr'});
+    const svg = new DOMParser().parseFromString(r.qr_svg || r.qr, 'image/svg+xml').documentElement;
+    if (svg && svg.nodeName.toLowerCase() === 'svg') {
+      svg.querySelectorAll('script, foreignObject').forEach(n => n.remove());
+      q.append(document.importNode(svg, true));
+    }
+    const secret = r.totp_secret || r.secret;
+    return h('div', {class: 'qr-block'}, q,
+      field(t('totp_secret'), h('span', {class: 'secret', text: secret.replace(/(.{4})(?=.)/g, '$1 ')})),
+      h('p', {class: 'muted small', text: t('msg_totp_secret')}),
+      h('details', {}, h('summary', {text: t('otpauth_uri')}), h('code', {class: 'mono uri', text: r.otpauth || r.uri})));
+  }
+  function totpForm(r, url, after, title) {
+    const g = h('form', {},
+      h(title ? 'h2' : 'h1', {text: title || t('totp_enable_title')}),
+      h('ol', {class: 'muted small totp-steps'}, h('li', {text: t('totp_step_1')}), h('li', {text: t('totp_step_2')}), h('li', {text: t('totp_step_3')})),
+      qrBlock(r),
+      field(t('totp_code_app'), inp('totp', '', {inputmode: 'numeric', autocomplete: 'one-time-code', pattern: '[0-9]{6}', maxlength: 6, required: true})),
+      h('div', {class: 'actions'}, h('button', {class: 'btn', type: 'submit'}, t('enable'))));
+    g.onsubmit = async ev => {
+      ev.preventDefault();
+      try { const x = await api('POST', url, {code: form(g).totp, totp: form(g).totp}); toast(msgText(x.key || 'totp.active')); await after(); } catch (x) { toast(x.message, true); }
+    };
+    return g;
+  }
+  // étape 3 : double authentification
+  function wizTotp(s, r) {
+    show(h('div', {class: 'center'}, wizardCard(s.steps, 'totp', s.hostname, totpForm(r, '/api/v1/setup/totp', start))));
+  }
+
+  // étapes 4 à 6 (session administrateur ouverte) : Machine, Accès centralisé, Terminé
+  async function wizardRest(step) {
+    const s = await api('GET', '/api/v1/setup/status');
+    const steps = s.steps;
+    step = step || 'machine';
+    if (step === 'machine') {
+      const sys = await api('GET', '/api/v1/system');
+      const f = h('form', {}, h('h1', {text: t('step_machine')}), h('p', {class: 'muted', text: t('step_machine_help')}),
+        field(t('hostname'), inp('hostname', sys.system.hostname, {pattern: '[a-z][a-z0-9-]{0,62}', required: true})),
+        field(t('timezone'), inp('timezone', sys.system.timezone, {required: true})),
+        h('details', {}, h('summary', {text: t('ntp_servers')}), inp('ntp', sys.system.ntp.join(' '))),
+        h('div', {class: 'actions'},
+          h('button', {class: 'btn secondary', type: 'button', onclick: () => wizardRest('access')}, t('keep_values')),
+          h('button', {class: 'btn', type: 'submit'}, t('save'))));
+      f.onsubmit = async e => {
+        e.preventDefault();
+        const v = form(f);
+        try { await api('PUT', '/api/v1/setup/machine', {hostname: v.hostname, timezone: v.timezone, ntp: v.ntp.split(/[\s,]+/).filter(Boolean)}); toast(t('applied')); wizardRest('access'); } catch (x) { toast(x.message, true); }
+      };
+      return show(h('div', {class: 'center'}, wizardCard(steps, 'machine', s.hostname, f)));
+    }
+    if (step === 'access') {
+      const a = await api('GET', '/api/v1/access');
+      const box = h('div', {});
+      const next = () => wizardRest('done');
+      box.append(h('h1', {text: t('step_access')}), h('p', {class: 'muted', text: t('step_access_help')}),
+        oidcForm(a.oidc, false), adForm(a.ad, false),
+        h('div', {class: 'actions'}, h('button', {class: 'btn secondary', type: 'button', onclick: next}, t('skip')), h('button', {class: 'btn', type: 'button', onclick: next}, t('continue'))));
+      return show(h('div', {class: 'center'}, wizardCard(steps, 'access', s.hostname, box)));
+    }
+    const box = h('div', {}, h('h1', {text: t('step_done')}), h('dl', {class: 'kv'},
+      h('dt', {text: t('address')}), h('dd', {class: 'mono', text: location.origin + '/'}),
+      h('dt', {text: t('username')}), h('dd', {class: 'mono', text: me.user}),
+      h('dt', {text: t('totp_short')}), h('dd', {text: me.totp ? t('yes') : t('no')})),
+      h('p', {class: 'muted', text: t('recovery_help')}),
+      h('p', {}, h('a', {href: '#/ports', onclick: () => finish('#/ports')}, t('ports')), ' · ', h('a', {href: '#/access', onclick: () => finish('#/access')}, t('nav_access'))),
+      h('div', {class: 'actions'}, h('button', {class: 'btn', type: 'button', onclick: () => finish('#/')}, t('open_admin'))));
+    async function finish(target) {
+      try { await api('POST', '/api/v1/setup/finish', {}); me.wizard_pending = false; } catch (x) { toast(x.message, true); }
+      location.hash = target; route();
+      if (me && me.ovf_password) ovfPasswordOffer();
+    }
+    show(h('div', {class: 'center'}, wizardCard(steps, 'done', s.hostname, box)));
+  }
+
+  // confirmation d'une action sensible : code TOTP (compte local avec double authentification), sinon mot de passe
+  // (compte local, Active Directory) ; Keycloak : connexion récente
+  function reauthField() {
+    if (me && me.method === 'oidc') return h('p', {class: 'muted small', text: t('reauth_oidc')});
+    return me && !me.totp
+      ? field(t('password_confirm_action'), inp('password', '', {type: 'password', autocomplete: 'current-password', required: true}))
+      : field(t('totp_code'), inp('totp', '', {inputmode: 'numeric', pattern: '[0-9]{6}', required: true}));
+  }
+  const reauth = v => ({totp: v.totp || null, password: v.password || null});
+
+  // Mon compte : identifiant, rôle, méthode ; compte local : mot de passe, double authentification
+  function accountDialog() {
+    const local = me.local;
+    const close = modal(h('div', {}, h('h2', {text: t('my_account')}),
+      h('dl', {class: 'kv'}, h('dt', {text: t('username')}), h('dd', {class: 'mono', text: me.user}),
+        h('dt', {text: t('role')}), h('dd', {text: t('role_' + me.role)}),
+        h('dt', {text: t('sign_in_method')}), h('dd', {text: t('method_' + me.method)}),
+        local ? h('dt', {text: t('totp_short')}) : '', local ? h('dd', {class: me.totp ? 'ok' : 'muted', text: me.totp ? t('totp_on') : t('totp_off')}) : ''),
+      local ? h('div', {class: 'actions'},
+        h('button', {class: 'btn secondary', type: 'button', onclick: () => { close(); passwordDialog(); }}, t('change_password')),
+        me.totp ? h('button', {class: 'btn secondary', type: 'button', onclick: () => { close(); totpDisableDialog(); }}, t('totp_disable'))
+                : h('button', {class: 'btn', type: 'button', onclick: () => { close(); totpEnableDialog(); }}, t('totp_enable_title')))
+            : h('p', {class: 'muted small', text: t('account_central')}),
+      h('div', {class: 'actions'}, h('button', {class: 'btn secondary', type: 'button', onclick: () => close()}, t('close')))));
+  }
+
+  function passwordDialog() {
+    const f = h('form', {}, h('h2', {text: t('change_password')}),
+      field(t('password_current'), inp('current', '', {type: 'password', autocomplete: 'current-password', required: true})),
+      field(t('password_12'), inp('new', '', {type: 'password', minlength: 12, autocomplete: 'new-password', required: true})),
+      field(t('password_confirm'), inp('new2', '', {type: 'password', minlength: 12, autocomplete: 'new-password', required: true})),
+      h('div', {class: 'actions'}, h('button', {class: 'btn secondary', type: 'button', onclick: () => close()}, t('cancel')), h('button', {class: 'btn', type: 'submit'}, t('confirm'))));
+    const close = modal(f);
+    f.onsubmit = async e => {
+      e.preventDefault();
+      const v = form(f);
+      if (v.new !== v.new2) { toast(t('msg_compte_mdp_differents'), true); return; }
+      try { const r = await api('POST', '/api/v1/me/password', v); close(); toast(msgText(r.key)); me = await api('GET', '/api/v1/me'); route(); } catch (x) { toast(x.message, true); }
+    };
+  }
+
+  // mot de passe reçu par les propriétés OVF (lisible dans les options vApp) : changement proposé, non bloquant
+  function ovfPasswordOffer() {
+    const close = modal(h('div', {}, h('h2', {text: t('ovf_password_title')}), h('p', {text: t('ovf_password_help')}),
+      h('div', {class: 'actions'},
+        h('button', {class: 'btn secondary', type: 'button', onclick: async () => { close(); try { await api('POST', '/api/v1/account/ovf-password-kept'); me.ovf_password = false; } catch (x) { toast(x.message, true); } }}, t('later')),
+        h('button', {class: 'btn', type: 'button', onclick: () => { close(); passwordDialog(); }}, t('change_password')))));
+  }
+
+  function totpEnableDialog() {
+    const f = h('form', {}, h('h2', {text: t('totp_enable_title')}),
+      field(t('password_current'), inp('password', '', {type: 'password', autocomplete: 'current-password', required: true})),
+      h('div', {class: 'actions'}, h('button', {class: 'btn secondary', type: 'button', onclick: () => close()}, t('cancel')), h('button', {class: 'btn', type: 'submit'}, t('next'))));
+    const close = modal(f);
     f.onsubmit = async e => {
       e.preventDefault();
       try {
-        const r = await api('POST', '/api/setup/start', form(f));
-        const q = h('div', {class: 'qr'});
-        if (r.qr) q.append(new DOMParser().parseFromString(r.qr, 'image/svg+xml').documentElement);
-        const g = h('form', {class: 'card login'},
-          h('h1', {text: t('totp_enroll')}), h('p', {class: 'muted', text: t('totp_enroll_help')}), q,
-          h('p', {}, h('span', {class: 'secret', text: r.secret})),
-          field(t('totp_code'), inp('totp', '', {inputmode: 'numeric', pattern: '[0-9]{6}', required: true})),
-          h('div', {class: 'actions'}, h('button', {class: 'btn', type: 'submit'}, t('finish'))));
-        g.onsubmit = async ev => {
-          ev.preventDefault();
-          try { await api('POST', '/api/setup/finish', form(g)); await start(); } catch (x) { toast(x.message, true); }
-        };
-        main.innerHTML = '';
-        main.append(g);
+        const r = await api('POST', '/api/v1/me/totp/start', form(f));
+        const b = $('#modal-body');
+        b.innerHTML = '';
+        b.append(totpForm(r, '/api/v1/me/totp/enable', async () => { close(); me = await api('GET', '/api/v1/me'); route(); }, t('totp_enable_title')));
       } catch (x) { toast(x.message, true); }
     };
-    main.append(f);
+  }
+
+  function totpDisableDialog() {
+    askTotp(t('totp_disable'), h('p', {class: 'warnbox', text: t('totp_disable_help')}), async v => {
+      const r = await api('POST', '/api/v1/me/totp/disable', {totp: v.totp});
+      toast(msgText(r.key));
+      me = await api('GET', '/api/v1/me');
+      route();
+    }, true);
   }
 
   // ------------------------------------------------------------------ tableau de bord
@@ -198,7 +479,7 @@
         h('td', {text: L.cartridges.length}), h('td', {class: l.sessions.length ? 'ok' : 'muted', text: l.sessions.length ? l.sessions.join(', ') : '0'})));
     });
     cards.append(h('div', {class: 'card wide'}, h('div', {class: 'bar'}, h('h2', {text: t('libraries')}), h('span', {class: 'spacer'}),
-      h('button', {class: 'btn', onclick: () => newLibrary()}, t('new_library'))), libs.length ? lt : h('p', {class: 'muted', text: t('no_library')})));
+      (can('operator') ? h('button', {class: 'btn', onclick: () => newLibrary()}, t('new_library')) : '')), libs.length ? lt : h('p', {class: 'muted', text: t('no_library')})));
     main.append(cards);
     const inis_all = libs.flatMap(l => l.library.initiators.map(i => i.iqn));
     const v = {
@@ -221,7 +502,7 @@
     const st = await api('GET', '/api/status');
     main.innerHTML = '';
     main.append(h('div', {class: 'bar'}, h('h1', {text: t('libraries')}), h('span', {class: 'spacer'}),
-      h('button', {class: 'btn', onclick: () => newLibrary()}, t('new_library'))));
+      (can('operator') ? h('button', {class: 'btn', onclick: () => newLibrary()}, t('new_library')) : '')));
     if (!st.libraries.length) { main.append(h('p', {class: 'muted', text: t('no_library')})); return; }
     const c = h('div', {class: 'cards libs-list'});
     st.libraries.forEach(l => {
@@ -303,8 +584,9 @@
       h('div', {class: 'actions'}, h('button', {class: 'btn', onclick: () => close()}, t('close')))));
   }
 
-  function askTotp(title, extra, cb) {
-    const f = h('form', {}, h('h2', {text: title}), extra || '', field(t('totp_code'), inp('totp', '', {inputmode: 'numeric', pattern: '[0-9]{6}', required: true})),
+  function askTotp(title, extra, cb, totpOnly) {
+    const f = h('form', {}, h('h2', {text: title}), extra || '',
+      totpOnly ? field(t('totp_code'), inp('totp', '', {inputmode: 'numeric', pattern: '[0-9]{6}', required: true})) : reauthField(),
       h('div', {class: 'actions'}, h('button', {class: 'btn secondary', type: 'button', onclick: () => close()}, t('cancel')), h('button', {class: 'btn', type: 'submit'}, t('confirm'))));
     const close = modal(f);
     f.onsubmit = async e => {
@@ -322,11 +604,11 @@
       main.innerHTML = '';
       robotPrev[id] = null;
       main.append(h('div', {class: 'bar'}, h('h1', {text: t('library') + ' ' + L.name}), h('span', {class: 'spacer'}),
-        h('button', {class: 'btn secondary', onclick: () => mapDialog(L, 'insert')}, t('map_insert')),
-        h('button', {class: 'btn secondary', onclick: () => mapDialog(L, 'remove')}, t('map_remove')),
-        h('button', {class: 'btn secondary', onclick: () => addCartridges(L)}, t('add_cartridges')),
-        h('button', {class: 'btn secondary', onclick: () => editLibrary(L)}, t('modify')),
-        h('button', {class: 'btn danger', onclick: () => deleteLibrary(L)}, t('delete'))));
+        (can('operator') ? h('button', {class: 'btn secondary', onclick: () => mapDialog(L, 'insert')}, t('map_insert')) : ''),
+        (can('operator') ? h('button', {class: 'btn secondary', onclick: () => mapDialog(L, 'remove')}, t('map_remove')) : ''),
+        (can('operator') ? h('button', {class: 'btn secondary', onclick: () => addCartridges(L)}, t('add_cartridges')) : ''),
+        (can('operator') ? h('button', {class: 'btn secondary', onclick: () => editLibrary(L)}, t('modify')) : ''),
+        (can('operator') ? h('button', {class: 'btn danger', onclick: () => deleteLibrary(L)}, t('delete')) : '')));
       const cards = h('div', {class: 'cards'});
       cards.append(h('div', {class: 'card wide'}, h('h2', {text: t('robot_view')}), h('div', {id: 'robot'})));
       cards.append(h('div', {class: 'card'}, h('h2', {text: t('identity')}), h('dl', {class: 'kv', id: 'lib-id'})));
@@ -355,8 +637,8 @@
       it.append(h('tr', {}, h('td', {class: 'mono', text: i.iqn}), h('td', {class: 'mono', text: i.chap_user || t('none')}),
         h('td', {class: e.logged_in ? 'ok' : 'muted', text: e.logged_in ? t('connected') : t('disconnected')})));
     });
-    isc.append(it, h('p', {}, h('button', {class: 'btn secondary', onclick: () => askTotp(t('reveal_chap'), null, async v => {
-      const r = await api('POST', '/api/libraries/' + L.id + '/chap', v);
+    isc.append(it, can('admin') && h('p', {}, h('button', {class: 'btn secondary', onclick: () => askTotp(t('reveal_chap'), null, async v => {
+      const r = await api('POST', '/api/libraries/' + L.id + '/chap', reauth(v));
       showChap(r.initiators.filter(x => x.secret));
     })}, t('reveal_chap'))));
     const drivesFull = inv ? inv.drives.filter(x => x.full) : [];
@@ -388,7 +670,7 @@
     L.cartridges.slice().sort((a, b) => a.barcode.localeCompare(b.barcode)).forEach(c => {
       ct.append(h('tr', {}, h('td', {class: 'mono', text: c.barcode}), h('td', {text: t('type_' + c.type)}),
         h('td', {text: loc[c.barcode] || t('outside')}), h('td', {text: bytes(d.media[c.barcode])}),
-        h('td', {}, h('button', {class: 'link', onclick: () => deleteCartridge(L, c.barcode)}, t('delete')))));
+        h('td', {}, can('operator') ? h('button', {class: 'link', onclick: () => deleteCartridge(L, c.barcode)}, t('delete')) : '')));
     });
     const cc = $('#lib-carts');
     cc.innerHTML = '';
@@ -461,7 +743,7 @@
     const extra = h('div', {}, h('p', {class: 'warnbox', text: t('delete_library_warning')}), field(t('type_name_confirm'), inp('name', '', {required: true})),
       h('label', {class: 'check'}, h('input', {type: 'checkbox', name: 'force'}), t('force_restart')));
     askTotp(t('delete') + ' ' + L.name, extra, async v => {
-      await api('DELETE', '/api/libraries/' + L.id, {name: v.name, totp: v.totp, force: v.force, purge: true});
+      await api('DELETE', '/api/libraries/' + L.id, Object.assign(reauth(v), {name: v.name, force: v.force, purge: true}));
       toast(t('library_deleted'));
       location.hash = '#/libraries';
     });
@@ -471,7 +753,7 @@
     const extra = h('div', {}, h('p', {class: 'warnbox', text: t('delete_cartridge_warning')}), field(t('type_barcode_confirm') + ' ' + bc, inp('name', '', {required: true})),
       h('label', {class: 'check'}, h('input', {type: 'checkbox', name: 'force'}), t('force_restart')));
     askTotp(t('delete') + ' ' + bc, extra, async v => {
-      await api('DELETE', '/api/libraries/' + L.id + '/cartridges/' + encodeURIComponent(bc), {name: v.name, totp: v.totp, force: v.force});
+      await api('DELETE', '/api/libraries/' + L.id + '/cartridges/' + encodeURIComponent(bc), Object.assign(reauth(v), {name: v.name, force: v.force}));
       toast(t('cartridge_deleted'));
       route();
     });
@@ -518,13 +800,13 @@
     const ex = h('form', {class: 'card'}, h('h2', {text: t('export')}),
       field(t('passphrase_optional'), inp('passphrase', '', {type: 'password', minlength: 12, autocomplete: 'new-password'})),
       field(t('format'), sel('format', ['yaml', 'json'], 'yaml')), field(t('comment'), inp('comment', '')),
-      h('div', {class: 'actions'}, h('a', {class: 'btn secondary', href: '/api/config/file/schema', download: 'kassette-config.schema.json'}, t('schema')), h('button', {class: 'btn', type: 'submit'}, t('export'))));
+      h('div', {class: 'actions'}, h('a', {class: 'btn secondary', href: '/api/v1/config/schema', download: 'kassette-config.schema.json'}, t('schema')), h('button', {class: 'btn', type: 'submit'}, t('export'))));
     ex.onsubmit = async e => {
       e.preventDefault();
       const v = form(ex);
       if (!v.passphrase) delete v.passphrase;
       try {
-        const txt = await api('POST', '/api/config/file/export', v);
+        const txt = await api('POST', '/api/v1/config/file/export', v);
         const a = h('a', {href: URL.createObjectURL(new Blob([txt], {type: 'text/plain'})), download: (me.hostname || 'kassette') + '-config.' + v.format});
         document.body.append(a); a.click(); a.remove();
         toast(t('exported_file'));
@@ -541,21 +823,21 @@
       e.preventDefault();
       const v = {content: ta.value, passphrase: im.querySelector('[name=passphrase]').value || null};
       try {
-        const p = await api('POST', '/api/config/file/preview', v);
+        const p = await api('POST', '/api/v1/config/file/preview', v);
         res.innerHTML = '';
         const box = h('div', {});
-        ['system', 'network', 'admin', 'iscsi', 'libraries'].forEach(s => {
+        ['system', 'network', 'admin', 'iscsi', 'access', 'alerts', 'syslog', 'updates', 'libraries'].forEach(s => {
           const dd = p.diff[s];
-          box.append(h('label', {class: 'check'}, h('input', {type: 'checkbox', name: 'sec_' + s, checked: dd.changed && s !== 'network' && s !== 'admin'}),
+          box.append(h('label', {class: 'check'}, h('input', {type: 'checkbox', name: 'sec_' + s, checked: dd.changed && !['network', 'admin', 'access'].includes(s)}),
             t('section_' + s) + ' — ' + (dd.changed ? t('changed') : t('unchanged'))));
         });
-        const det = p.diff.libraries_detail.map(l => l.name + ' : ' + t('change_' + l.change) +
+        const det = p.diff.libraries_detail.map(l => l.name + K.colon() + t('change_' + l.change) +
           (l.shape && l.shape.length ? ' (' + l.shape.join(', ') + ')' : '') +
           (l.cartridges_added && l.cartridges_added.length ? ' +' + l.cartridges_added.length + ' ' + t('cartridges') : '') +
           (l.cartridges_removed && l.cartridges_removed.length ? ' −' + l.cartridges_removed.length + ' ' + t('cartridges') : '')).join('\n');
         const ap = h('form', {}, h('h3', {text: t('differences')}), box, h('div', {class: 'diff', text: det || t('no_library_change')}),
           h('div', {class: 'warnbox', text: t('apply_file_warning')}),
-          field(t('totp_code'), inp('totp', '', {inputmode: 'numeric', pattern: '[0-9]{6}', required: true})),
+          reauthField(),
           h('label', {class: 'check'}, h('input', {type: 'checkbox', name: 'force'}), t('force_restart')),
           h('div', {class: 'actions'}, h('button', {class: 'btn', type: 'submit'}, t('apply'))));
         ap.onsubmit = async ev => {
@@ -563,7 +845,7 @@
           const w = form(ap);
           const sections = Object.keys(w).filter(k => k.startsWith('sec_') && w[k]).map(k => k.slice(4));
           try {
-            const r = await api('POST', '/api/config/file/apply', Object.assign(v, {sections, totp: w.totp, force: w.force}));
+            const r = await api('POST', '/api/v1/config/file/apply', Object.assign(v, reauth(w), {sections, force: w.force}));
             showChap(r.chap_created);
             toast(t('applied'));
             res.innerHTML = '';
@@ -575,45 +857,296 @@
     main.append(h('div', {class: 'cards'}, ex, im));
   }
 
-  // ------------------------------------------------------------------ système
-  async function systemPage() {
-    const s = await api('GET', '/api/system');
-    const au = await api('GET', '/api/audit');
+  // ------------------------------------------------------------------ Administration
+  const split = x => (x || '').split(/[\s,]+/).filter(Boolean);
+  const lines = x => (x || '').split('\n').map(l => l.trim()).filter(Boolean);
+  function page(title, help, ...cards) {
     main.innerHTML = '';
-    main.append(h('h1', {text: t('system')}));
-    const f = h('form', {class: 'card'}, h('h2', {text: t('settings')}),
-      h('div', {class: 'grid2'}, field(t('hostname'), inp('hostname', s.system.hostname, {pattern: '[a-z][a-z0-9-]{0,62}'})),
-        field(t('timezone'), inp('timezone', s.system.timezone)),
-        field(t('ntp_servers'), inp('ntp', s.system.ntp.join(' '))),
-        field(t('net_mode'), sel('mode', [['dhcp', 'DHCP'], ['static', t('static')]], s.network.mode)),
-        field(t('address_cidr'), inp('address', s.network.address || '', {placeholder: '192.0.2.10/24'})),
-        field(t('gateway'), inp('gateway', s.network.gateway || '')),
-        field(t('dns'), inp('dns', (s.network.dns || []).join(' '))),
-        field(t('interface'), inp('interface', s.network.interface))),
-      h('h3', {text: t('iscsi')}),
+    main.append(h('h1', {text: title}), help ? h('p', {class: 'muted', text: help}) : '', h('div', {class: 'cards'}, ...cards.filter(Boolean)));
+  }
+  function card(title, ...kids) { return h('div', {class: 'card'}, h('h2', {text: title}), ...kids); }
+  function wide(title, ...kids) { return h('div', {class: 'card wide'}, h('h2', {text: title}), ...kids); }
+  function groupFields(g) {
+    return h('div', {class: 'grid3'},
+      field(t('role_admin'), h('textarea', {name: 'g_admin', rows: 2, text: (g.admin || []).join('\n')})),
+      field(t('role_operator'), h('textarea', {name: 'g_operator', rows: 2, text: (g.operator || []).join('\n')})),
+      field(t('role_reader'), h('textarea', {name: 'g_reader', rows: 2, text: (g.reader || []).join('\n')})));
+  }
+  const groupsOf = v => ({admin: lines(v.g_admin), operator: lines(v.g_operator), reader: lines(v.g_reader)});
+  const onOff = b => h('span', {class: 'pill ' + (b ? 'ok' : 'muted'), text: b ? t('enabled') : t('disabled')});
+
+  // Keycloak (OIDC) : Issuer, Client, Secret du client (jamais relu), claim des groupes, groupes → rôles
+  function oidcForm(o, inCard) {
+    const f = h('form', {class: inCard ? 'card' : 'subcard'}, h('h2', {text: t('keycloak')}),
+      h('label', {class: 'check'}, h('input', {type: 'checkbox', name: 'enabled', checked: o.enabled}), t('enable_method')),
+      h('div', {class: 'grid2'}, field(t('issuer'), inp('issuer', o.issuer, {placeholder: 'https://keycloak.example.com/realms/example'})),
+        field(t('client_id'), inp('client_id', o.client_id)),
+        field(t('client_secret'), inp('secret', '', {type: 'password', autocomplete: 'off', placeholder: o.secret_set ? t('unchanged') : ''})),
+        field(t('groups_claim'), inp('groups_claim', o.groups_claim))),
+      h('h3', {text: t('groups_roles')}), groupFields(o.groups),
+      h('p', {class: 'muted small', text: t('oidc_redirect') + ' ' + location.origin + '/auth/callback'}),
+      h('div', {class: 'actions'}, h('button', {class: 'btn secondary', type: 'button', onclick: async () => {
+        try { const r = await api('POST', '/api/v1/access/oidc/test', body()); toast(t('test_ok') + K.colon() + r.issuer); } catch (x) { toast(x.message, true); }
+      }}, t('test')), h('button', {class: 'btn', type: 'submit'}, t('save'))));
+    const body = () => { const v = form(f); return {enabled: v.enabled, issuer: v.issuer.trim(), client_id: v.client_id.trim(), secret: v.secret ? v.secret : null,
+      scopes: o.scopes, groups_claim: v.groups_claim.trim() || 'groups', username_claim: o.username_claim, groups: groupsOf(v)}; };
+    f.onsubmit = async e => { e.preventDefault(); try { await api('PUT', '/api/v1/access/oidc', body()); toast(t('saved')); } catch (x) { toast(x.message, true); } };
+    return f;
+  }
+  // Active Directory (LDAPS) : serveurs, base, compte de liaison, CA, groupes → rôles, test
+  function adForm(a, inCard) {
+    const f = h('form', {class: inCard ? 'card' : 'subcard'}, h('h2', {text: t('active_directory')}),
+      h('label', {class: 'check'}, h('input', {type: 'checkbox', name: 'enabled', checked: a.enabled}), t('enable_method')),
+      h('div', {class: 'grid2'}, field(t('ldaps_servers'), h('textarea', {name: 'servers', rows: 2, placeholder: 'ldaps://dc01.example.lan:636', text: a.servers.join('\n')})),
+        field(t('base_dn'), inp('base_dn', a.base_dn, {placeholder: 'DC=example,DC=lan'})),
+        field(t('bind_dn'), inp('bind_dn', a.bind_dn, {placeholder: 'CN=svc-kassette,OU=Services,DC=example,DC=lan'})),
+        field(t('bind_password'), inp('password', '', {type: 'password', autocomplete: 'off', placeholder: a.password_set ? t('unchanged') : ''})),
+        field(t('user_attribute'), inp('user_attribute', a.user_attribute)),
+        field(t('ca_pem'), h('textarea', {name: 'ca_pem', rows: 2, placeholder: '-----BEGIN CERTIFICATE-----', text: a.ca_pem}))),
+      h('h3', {text: t('groups_roles')}), groupFields(a.groups),
+      h('div', {class: 'grid2'}, field(t('test_user'), inp('test_user', '', {autocomplete: 'off'})), field(t('test_password'), inp('test_password', '', {type: 'password', autocomplete: 'off'}))),
+      h('div', {class: 'actions'}, h('button', {class: 'btn secondary', type: 'button', onclick: async () => {
+        try { const r = await api('POST', '/api/v1/access/ad/test', body(true)); toast(t('test_ok') + K.colon() + r.server + (r.user ? ' · ' + r.user + ' · ' + (r.role ? t('role_' + r.role) : t('no_role')) : '')); } catch (x) { toast(x.message, true); }
+      }}, t('test')), h('button', {class: 'btn', type: 'submit'}, t('save'))));
+    const body = test => { const v = form(f); const b = {enabled: v.enabled, servers: lines(v.servers), base_dn: v.base_dn.trim(), bind_dn: v.bind_dn.trim(),
+      password: v.password ? v.password : null, user_attribute: v.user_attribute.trim() || 'sAMAccountName', ca_pem: v.ca_pem.trim(), groups: groupsOf(v)};
+      if (test) { b.test_user = v.test_user || null; b.test_password = v.test_password || null; } return b; };
+    f.onsubmit = async e => { e.preventDefault(); try { await api('PUT', '/api/v1/access/ad', body(false)); toast(t('saved')); } catch (x) { toast(x.message, true); } };
+    return f;
+  }
+
+  async function accessPage() {
+    const a = await api('GET', '/api/v1/access');
+    const methods = card(t('sign_in_methods'), h('table', {},
+      h('tr', {}, h('td', {text: t('keycloak')}), h('td', {}, onOff(a.oidc.enabled))),
+      h('tr', {}, h('td', {text: t('active_directory')}), h('td', {}, onOff(a.ad.enabled))),
+      h('tr', {}, h('td', {text: t('local_accounts')}), h('td', {}, onOff(true), ' ', h('span', {class: 'muted small', text: t('local_always')})))));
+    // comptes locaux
+    const lt = h('table', {}, h('tr', {}, ...['username', 'role', 'totp_short', 'last_login', ''].map(k => h('th', {text: k ? t(k) : ''}))));
+    a.local.forEach(u => lt.append(h('tr', {}, h('td', {class: 'mono', text: u.username + (u.primary ? ' ★' : '')}), h('td', {text: t('role_' + u.role)}),
+      h('td', {text: u.totp ? t('yes') : t('no')}), h('td', {text: u.last_login ? when(u.last_login) : '—'}),
+      h('td', {class: 'nowrap'}, u.totp ? h('button', {class: 'link', onclick: async () => { try { await api('POST', '/api/v1/access/local/' + encodeURIComponent(u.username) + '/totp-reset'); toast(t('saved')); route(); } catch (x) { toast(x.message, true); } }}, t('totp_reset')) : '',
+        u.primary ? '' : h('button', {class: 'link danger', onclick: () => askTotp(t('delete') + ' ' + u.username, null, async v => { await api('DELETE', '/api/v1/access/local/' + encodeURIComponent(u.username), reauth(v)); toast(t('deleted')); route(); })}, t('delete'))))));
+    const addf = h('form', {class: 'inline'}, inp('username', '', {placeholder: t('username'), required: true, pattern: '[a-z][a-z0-9_\\-]{2,31}'}),
+      sel('role', [['reader', t('role_reader')], ['operator', t('role_operator')], ['admin', t('role_admin')]], 'reader'),
+      inp('password', '', {type: 'password', placeholder: t('password_12'), minlength: 12, required: true, autocomplete: 'new-password'}),
+      h('button', {class: 'btn', type: 'submit'}, t('add')));
+    addf.onsubmit = async e => { e.preventDefault(); try { await api('POST', '/api/v1/access/local', form(addf)); toast(t('saved')); route(); } catch (x) { toast(x.message, true); } };
+    const local = wide(t('local_accounts'), h('p', {class: 'muted small', text: t('local_help')}), lt, h('h3', {text: t('add_account')}), addf);
+    // jetons d'API
+    const tt = h('table', {}, h('tr', {}, ...['name', 'role', 'expires', 'last_used', 'created_by', ''].map(k => h('th', {text: k ? t(k) : ''}))));
+    a.tokens.forEach(x => tt.append(h('tr', {}, h('td', {text: x.name}), h('td', {text: t('role_' + x.role)}), h('td', {text: x.expires ? when(x.expires) : t('never')}),
+      h('td', {text: x.last_used ? when(x.last_used) : '—'}), h('td', {class: 'mono', text: x.created_by}),
+      h('td', {}, h('button', {class: 'link danger', onclick: async () => { try { await api('DELETE', '/api/v1/access/tokens/' + x.id); toast(t('revoked')); route(); } catch (e) { toast(e.message, true); } }}, t('revoke'))))));
+    const tf = h('form', {class: 'inline'}, inp('name', '', {placeholder: t('name'), required: true, pattern: '[A-Za-z0-9 ._\\-]{1,64}'}),
+      sel('role', [['reader', t('role_reader')], ['operator', t('role_operator')], ['admin', t('role_admin')]], 'reader'),
+      inp('days', 90, {type: 'number', min: 1, max: 3650, title: t('days')}), h('button', {class: 'btn', type: 'submit'}, t('create')));
+    tf.onsubmit = async e => {
+      e.preventDefault();
+      try {
+        const r = await api('POST', '/api/v1/access/tokens', form(tf));
+        const close = modal(h('div', {}, h('h2', {text: t('token_created')}), h('p', {class: 'warnbox', text: t('token_once')}),
+          h('code', {class: 'mono uri secret', text: r.value}), h('p', {class: 'muted small', text: t('token_usage')}),
+          h('div', {class: 'actions'}, h('button', {class: 'btn', type: 'button', onclick: () => { close(); route(); }}, t('close')))));
+      } catch (x) { toast(x.message, true); }
+    };
+    const tokens = wide(t('api_tokens'), tt, h('h3', {text: t('create_token')}), tf);
+    // SSH de maintenance
+    const kt = h('table', {}, h('tr', {}, ...['type', 'fingerprint', 'comment'].map(k => h('th', {text: t(k)}))));
+    a.ssh.keys.forEach(k => kt.append(h('tr', {}, h('td', {text: k.type}), h('td', {class: 'mono', text: k.fingerprint}), h('td', {text: k.comment}))));
+    const kf = h('form', {}, h('textarea', {name: 'keys', rows: 3, placeholder: t('ssh_key_placeholder'), text: a.ssh.keys.map(k => k.key).join('\n')}),
+      h('div', {class: 'actions'}, h('button', {class: 'btn', type: 'submit'}, t('save'))));
+    kf.onsubmit = async e => { e.preventDefault(); try { await api('PUT', '/api/v1/access/ssh', {keys: lines(form(kf).keys)}); toast(t('saved')); route(); } catch (x) { toast(x.message, true); } };
+    const ssh = wide(t('ssh_access'), h('p', {class: 'muted small', text: t('ssh_help')}), kt, kf);
+    page(t('nav_access'), t('access_help'), methods, oidcForm(a.oidc, true), adForm(a.ad, true), local, tokens, ssh);
+  }
+
+  // Réglages : export iSCSI (propre à kassette)
+  async function settingsPage() {
+    const s = await api('GET', '/api/v1/settings');
+    const f = h('form', {class: 'card wide'}, h('h2', {text: t('iscsi')}),
       h('div', {class: 'grid2'}, field(t('portals_help'), inp('portals', s.iscsi.portals.join(' '), {placeholder: '0.0.0.0:3260'})),
         field(t('allowed_networks'), inp('allowed_networks', s.iscsi.allowed_networks.join(' '), {placeholder: '192.0.2.0/24'})),
         field(t('base_name_opt'), inp('base_name', s.iscsi.base_name || ''))),
-      h('label', {class: 'check'}, h('input', {type: 'checkbox', name: 'netchange'}), t('apply_network')),
-      field(t('totp_code'), inp('totp', '', {inputmode: 'numeric', pattern: '[0-9]{6}', required: true})),
       h('div', {class: 'actions'}, h('button', {class: 'btn', type: 'submit'}, t('apply'))));
     f.onsubmit = async e => {
       e.preventDefault();
       const v = form(f);
-      const sp = x => x.split(/[\s,]+/).filter(Boolean);
-      const body = {system: {hostname: v.hostname, timezone: v.timezone, ntp: sp(v.ntp)},
-        iscsi: {base_name: v.base_name || null, portals: sp(v.portals), allowed_networks: sp(v.allowed_networks)}, totp: v.totp};
-      if (v.netchange) body.network = {interface: v.interface || 'auto', mode: v.mode, address: v.address || null, gateway: v.gateway || null, dns: sp(v.dns)};
-      try { await api('PUT', '/api/system', body); toast(t('applied')); } catch (x) { toast(x.message, true); }
+      try { await api('PUT', '/api/v1/settings', {iscsi: {base_name: v.base_name || null, portals: split(v.portals), allowed_networks: split(v.allowed_networks)}}); toast(t('applied')); } catch (x) { toast(x.message, true); }
     };
-    const pw = h('div', {class: 'card'}, h('h2', {text: t('power')}), h('p', {class: 'muted', text: t('power_help')}),
-      h('div', {class: 'bar'}, h('button', {class: 'btn secondary', onclick: () => askTotp(t('reboot'), null, v => api('POST', '/api/system/power', {action: 'reboot', totp: v.totp}))}, t('reboot')),
-        h('button', {class: 'btn danger', onclick: () => askTotp(t('poweroff'), null, v => api('POST', '/api/system/power', {action: 'poweroff', totp: v.totp}))}, t('poweroff'))));
-    const at = h('table', {}, h('tr', {}, ...['date', 'user', 'action', 'detail'].map(k => h('th', {text: t(k)}))));
-    au.entries.slice(0, 100).forEach(e => at.append(h('tr', {}, h('td', {text: when(e.ts)}), h('td', {text: e.actor}), h('td', {class: 'mono', text: e.action}),
-      h('td', {class: 'mono', text: JSON.stringify(e.detail)}))));
-    main.append(h('div', {class: 'cards'}, f, pw, h('div', {class: 'card wide'}, h('h2', {text: t('audit')}),
-      h('p', {class: au.chain_ok ? 'ok' : 'danger', text: au.chain_ok ? t('audit_ok') : t('audit_broken')}), at)));
+    page(t('nav_settings'), t('settings_help'), f);
+  }
+
+  // Système : Machine, Réglages de la machine, Réseau, Certificat HTTPS, Alimentation
+  async function systemPage() {
+    const [s, tls] = await Promise.all([api('GET', '/api/v1/system'), api('GET', '/api/v1/system/tls')]);
+    const i = s.info || {};
+    const adm = can('admin');
+    const machine = card(t('machine'), h('dl', {class: 'kv'},
+      h('dt', {text: t('hostname')}), h('dd', {text: s.system.hostname}),
+      h('dt', {text: t('os')}), h('dd', {text: i.os || '—'}),
+      h('dt', {text: t('version')}), h('dd', {text: 'kassette ' + s.version}),
+      h('dt', {text: t('uptime')}), h('dd', {text: i.uptime ? Math.floor(i.uptime / 3600) + ' h ' + Math.floor(i.uptime % 3600 / 60) + ' min' : '—'}),
+      h('dt', {text: t('load')}), h('dd', {text: (i.load || []).map(x => x.toFixed(2)).join(' ') || '—'}),
+      h('dt', {text: t('memory')}), h('dd', {text: i.mem_total ? bytes(i.mem_total - i.mem_available) + ' / ' + bytes(i.mem_total) : '—'}),
+      h('dt', {text: t('time')}), h('dd', {class: i.time_synced ? 'ok' : 'warn', text: new Date().toLocaleString(K.lang()) + ' · ' + (i.time_synced ? t('synced') : t('not_synced'))}),
+      h('dt', {text: t('timezone')}), h('dd', {text: s.system.timezone}),
+      h('dt', {text: t('ntp_servers')}), h('dd', {class: 'mono', text: s.system.ntp.join(', ')})));
+    const hf = h('form', {class: 'card'}, h('h2', {text: t('machine_settings')}),
+      field(t('hostname'), inp('hostname', s.system.hostname, {pattern: '[a-z][a-z0-9-]{0,62}', required: true})),
+      field(t('timezone'), inp('timezone', s.system.timezone, {required: true})),
+      field(t('ntp_servers'), inp('ntp', s.system.ntp.join(' '))),
+      h('div', {class: 'actions'}, h('button', {class: 'btn', type: 'submit'}, t('save'))));
+    hf.onsubmit = async e => { e.preventDefault(); const v = form(hf); try { await api('PUT', '/api/v1/system/host', {hostname: v.hostname, timezone: v.timezone, ntp: split(v.ntp)}); toast(t('applied')); route(); } catch (x) { toast(x.message, true); } };
+    const nf = h('form', {class: 'card'}, h('h2', {text: t('network')}),
+      h('div', {class: 'grid2'}, field(t('net_mode'), sel('mode', [['dhcp', 'DHCP'], ['static', t('static')]], s.network.mode)),
+        field(t('interface'), inp('interface', s.network.interface)),
+        field(t('address_cidr'), inp('address', s.network.address || '', {placeholder: '192.0.2.10/24'})),
+        field(t('gateway'), inp('gateway', s.network.gateway || '')),
+        field(t('dns'), inp('dns', (s.network.dns || []).join(' '))),
+        field(t('search_domain'), inp('search', (s.network.search || []).join(' ')))),
+      h('p', {class: 'muted small', text: t('addresses') + K.colon() + ((i.addresses || []).map(a => a.address).join(', ') || '—')}),
+      reauthField(),
+      h('div', {class: 'actions'}, h('button', {class: 'btn', type: 'submit'}, t('apply'))));
+    nf.onsubmit = async e => {
+      e.preventDefault();
+      const v = form(nf);
+      try { await api('PUT', '/api/v1/system/network', Object.assign(reauth(v), {network: {interface: v.interface || 'auto', mode: v.mode, address: v.address || null, gateway: v.gateway || null, dns: split(v.dns), search: split(v.search)}})); toast(t('applied')); } catch (x) { toast(x.message, true); }
+    };
+    const cert = card(t('https_cert'), h('dl', {class: 'kv'},
+      h('dt', {text: t('subject')}), h('dd', {class: 'mono', text: tls.subject || '—'}),
+      h('dt', {text: t('issuer_cert')}), h('dd', {class: 'mono', text: (tls.issuer || '—') + (tls.self_signed ? ' (' + t('self_signed') + ')' : '')}),
+      h('dt', {text: t('validity')}), h('dd', {text: tls.not_before ? when(tls.not_before) + ' → ' + when(tls.not_after) : '—'}),
+      h('dt', {text: 'SHA-256'}), h('dd', {class: 'mono small', text: tls.sha256 || '—'}),
+      h('dt', {text: t('names')}), h('dd', {class: 'mono', text: (tls.san || []).join(', ')})),
+      adm ? h('div', {class: 'actions'},
+        h('button', {class: 'btn secondary', type: 'button', onclick: () => askTotp(t('regen_selfsigned'), h('p', {class: 'muted', text: t('cert_restart')}), async v => { await api('POST', '/api/v1/system/tls/selfsigned', reauth(v)); toast(t('applied')); })}, t('regen_selfsigned')),
+        h('button', {class: 'btn', type: 'button', onclick: () => askTotp(t('import_cert'), h('div', {}, field(t('cert_pem'), h('textarea', {name: 'cert', rows: 4, required: true})), field(t('key_pem'), h('textarea', {name: 'key', rows: 4, required: true})), h('p', {class: 'muted small', text: t('cert_restart')})),
+          async v => { await api('PUT', '/api/v1/system/tls', Object.assign(reauth(v), {cert: v.cert, key: v.key})); toast(t('applied')); })}, t('import_cert'))) : '');
+    const pw = card(t('power'), h('p', {class: 'muted', text: t('power_help')}),
+      h('div', {class: 'bar'}, h('button', {class: 'btn secondary', onclick: () => askTotp(t('reboot'), null, v => api('POST', '/api/v1/system/power', Object.assign(reauth(v), {action: 'reboot'})))}, t('reboot')),
+        h('button', {class: 'btn danger', onclick: () => askTotp(t('poweroff'), null, v => api('POST', '/api/v1/system/power', Object.assign(reauth(v), {action: 'poweroff'})))}, t('poweroff'))));
+    page(t('system'), null, machine, adm && hf, adm && nf, cert, adm && pw);
+  }
+
+  // Mises à jour : version installée, disponible, notes ; source ; vérifier / appliquer
+  async function updatesPage() {
+    const u = await api('GET', '/api/v1/updates');
+    const last = u.last || {};
+    const adm = can('admin');
+    const res = h('div', {});
+    const st = card(t('nav_updates'), h('dl', {class: 'kv'},
+      h('dt', {text: t('installed_version')}), h('dd', {text: u.current}),
+      h('dt', {text: t('available_version')}), h('dd', {class: last.available ? 'ok' : '', text: last.latest ? last.latest + (last.available ? '' : ' (' + t('up_to_date') + ')') : '—'}),
+      h('dt', {text: t('last_check')}), h('dd', {text: last.checked ? when(last.checked) : '—'})),
+      last.notes ? h('details', {}, h('summary', {text: t('release_notes')}), h('pre', {class: 'log small', text: last.notes})) : '',
+      h('div', {class: 'actions'}, h('button', {class: 'btn secondary', type: 'button', onclick: async () => { try { await api('POST', '/api/v1/updates/check'); route(); } catch (x) { toast(x.message, true); } }}, t('check')),
+        adm && last.available ? h('button', {class: 'btn', type: 'button', onclick: () => askTotp(t('apply_update') + ' ' + last.latest, h('p', {class: 'muted', text: t('update_restart')}), async v => { await api('POST', '/api/v1/updates/apply', reauth(v)); toast(t('update_started')); })}, t('apply_update')) : ''), res);
+    const sf = h('form', {class: 'card'}, h('h2', {text: t('update_source')}),
+      field(t('update_source'), sel('source', [['github', t('src_github')], ['gitlab', t('src_gitlab')], ['http', t('src_http')], ['file', t('src_file')]], u.source.source)),
+      field(t('source_url'), inp('url', u.source.url, {placeholder: t('source_url_placeholder')})),
+      h('p', {class: 'muted small', text: t('source_help')}),
+      adm ? h('div', {class: 'actions'}, h('button', {class: 'btn', type: 'submit'}, t('save'))) : '');
+    sf.onsubmit = async e => { e.preventDefault(); try { await api('PUT', '/api/v1/updates/source', form(sf)); toast(t('saved')); route(); } catch (x) { toast(x.message, true); } };
+    const file = h('input', {type: 'file', accept: '.deb'});
+    const up = adm ? card(t('src_file'), h('p', {class: 'muted small', text: t('upload_help')}), file,
+      u.uploaded ? h('p', {class: 'mono small', text: u.uploaded.name + ' · SHA-256 ' + u.uploaded.sha256}) : '',
+      h('div', {class: 'actions'}, h('button', {class: 'btn secondary', type: 'button', onclick: async () => {
+        if (!file.files[0]) return;
+        try {
+          const r = await fetch('/api/v1/updates/upload?name=' + encodeURIComponent(file.files[0].name), {method: 'POST', body: file.files[0], credentials: 'same-origin', headers: {'X-Kassette-Lang': K.lang()}});
+          const d = await r.json(); if (!r.ok) throw new Error(d.key ? msgText(d.key, d.params, d.detail) : d.detail);
+          toast(t('uploaded')); route();
+        } catch (x) { toast(x.message, true); }
+      }}, t('upload')),
+      u.uploaded ? h('button', {class: 'btn', type: 'button', onclick: () => askTotp(t('apply_update') + ' ' + u.uploaded.version, h('p', {class: 'muted', text: t('update_restart')}), async v => { await api('POST', '/api/v1/updates/apply', Object.assign(reauth(v), {name: u.uploaded.name})); toast(t('update_started')); })}, t('apply_update')) : '')) : '';
+    const docker = h('p', {class: 'muted small', text: t('apt_note')});
+    page(t('nav_updates'), null, st, sf, up, u.log ? wide(t('install_log'), h('pre', {class: 'log', text: u.log})) : '', h('div', {class: 'card wide'}, docker));
+  }
+
+  // Alertes : problèmes en cours, serveur d'envoi, mot de passe, destinataires, essai, rapport programmé
+  async function alertsPage() {
+    const a = await api('GET', '/api/v1/alerts');
+    const s = a.settings;
+    const pt = h('table', {}, h('tr', {}, h('th', {text: t('level')}), h('th', {text: t('problem')})));
+    a.problems.forEach(p => pt.append(h('tr', {}, h('td', {class: p.level === 'error' ? 'danger' : p.level === 'warning' ? 'warn' : 'muted', text: t('lvl_' + p.level)}), h('td', {text: K.lang() === 'fr' ? p.fr : p.en}))));
+    const probs = wide(t('open_problems'), a.problems.length ? pt : h('p', {class: 'ok', text: t('no_problem')}),
+      a.state.error ? h('p', {class: 'danger', text: t('last_send_error') + K.colon() + a.state.error}) : '',
+      h('p', {class: 'muted small', text: a.state.checked ? t('last_check') + K.colon() + when(a.state.checked) : ''}));
+    const prov = sel('provider', [['relay', t('smtp_relay')], ['gmail', 'Gmail'], ['m365', 'Microsoft 365'], ['outlook', 'Outlook.com']], s.smtp.provider);
+    const f = h('form', {class: 'card wide'}, h('h2', {text: t('smtp_server')}),
+      h('label', {class: 'check'}, h('input', {type: 'checkbox', name: 'enabled', checked: s.enabled}), t('alerts_enable')),
+      h('div', {class: 'grid3'}, field(t('provider'), prov), field(t('smtp_host'), inp('host', s.smtp.host)), field(t('port'), inp('port', s.smtp.port, {type: 'number', min: 1, max: 65535})),
+        field(t('security'), sel('security', [['starttls', 'STARTTLS'], ['tls', 'TLS'], ['none', t('none')]], s.smtp.security)),
+        field(t('smtp_auth'), sel('auth', [['none', t('none')], ['password', t('password')], ['xoauth2', 'OAuth 2.0 (XOAUTH2)']], s.smtp.auth)),
+        field(t('username'), inp('username', s.smtp.username, {autocomplete: 'off'})),
+        field(t('sender'), inp('sender', s.smtp.sender, {placeholder: 'kassette@example.com'})),
+        field(t('oauth_tenant'), inp('oauth_tenant', s.smtp.oauth_tenant)), field(t('oauth_client'), inp('oauth_client_id', s.smtp.oauth_client_id))),
+      field(t('recipients'), h('textarea', {name: 'recipients', rows: 2, text: s.recipients.join('\n')})),
+      h('div', {class: 'grid3'}, field(t('report'), sel('report', [['off', t('report_off')], ['daily', t('report_daily')], ['weekly', t('report_weekly')]], s.report)),
+        field(t('report_hour'), inp('report_hour', s.report_hour, {type: 'number', min: 0, max: 23}))),
+      h('div', {class: 'actions'}, h('button', {class: 'btn', type: 'submit'}, t('save'))));
+    prov.onchange = () => { const p = a.presets[prov.value]; if (p) { f.querySelector('[name=host]').value = p[0]; f.querySelector('[name=port]').value = p[1]; f.querySelector('[name=security]').value = p[2]; f.querySelector('[name=auth]').value = prov.value === 'gmail' ? 'password' : 'xoauth2'; } };
+    f.onsubmit = async e => {
+      e.preventDefault();
+      const v = form(f);
+      const body = {enabled: v.enabled, recipients: split(v.recipients), report: v.report, report_hour: v.report_hour,
+        smtp: {provider: v.provider, host: v.host.trim(), port: v.port, security: v.security, auth: v.auth, username: v.username.trim(), sender: v.sender.trim(), oauth_tenant: v.oauth_tenant.trim() || 'common', oauth_client_id: v.oauth_client_id.trim()}};
+      try { await api('PUT', '/api/v1/alerts', body); toast(t('saved')); route(); } catch (x) { toast(x.message, true); }
+    };
+    const pf = h('form', {class: 'card'}, h('h2', {text: t('smtp_password')}), h('p', {class: 'muted small', text: a.password_set ? t('secret_set') : t('secret_unset')}),
+      inp('password', '', {type: 'password', autocomplete: 'off'}), h('div', {class: 'actions'}, h('button', {class: 'btn', type: 'submit'}, t('save'))));
+    pf.onsubmit = async e => { e.preventDefault(); try { await api('PUT', '/api/v1/alerts/secret', {password: form(pf).password || null}); toast(t('saved')); route(); } catch (x) { toast(x.message, true); } };
+    const oa = card('OAuth 2.0', h('p', {class: 'muted small', text: a.oauth_set ? t('oauth_set') : t('oauth_help')}), h('div', {class: 'actions'},
+      a.oauth_set ? h('button', {class: 'btn secondary', type: 'button', onclick: async () => { try { await api('DELETE', '/api/v1/alerts/oauth'); route(); } catch (x) { toast(x.message, true); } }}, t('forget')) : '',
+      h('button', {class: 'btn', type: 'button', onclick: async () => {
+        try {
+          const d = await api('POST', '/api/v1/alerts/oauth/device');
+          const close = modal(h('div', {}, h('h2', {text: 'OAuth 2.0'}), h('p', {text: t('oauth_device')}), h('p', {}, h('a', {href: d.verification_uri, target: '_blank', rel: 'noopener', text: d.verification_uri})),
+            h('p', {class: 'secret big', text: d.user_code}), h('div', {class: 'actions'}, h('button', {class: 'btn', type: 'button', onclick: async () => {
+              try { const r = await api('POST', '/api/v1/alerts/oauth/poll'); if (r.state === 'done') { close(); toast(t('saved')); route(); } else toast(t('oauth_pending')); } catch (x) { toast(x.message, true); }
+            }}, t('oauth_done')))));
+        } catch (x) { toast(x.message, true); }
+      }}, t('oauth_authorize'))));
+    const tf = h('form', {class: 'card'}, h('h2', {text: t('test_mail')}), inp('to', '', {placeholder: s.recipients.join(', ') || 'admin@example.com'}),
+      h('div', {class: 'actions'}, h('button', {class: 'btn secondary', type: 'submit'}, t('send'))));
+    tf.onsubmit = async e => { e.preventDefault(); try { const r = await api('POST', '/api/v1/alerts/test', {to: split(form(tf).to)}); toast(t('mail_sent') + K.colon() + r.to.join(', ')); } catch (x) { toast(x.message, true); } };
+    page(t('nav_alerts'), t('alerts_help'), probs, f, pf, oa, tf);
+  }
+
+  // Journaux : serveur syslog distant, message d'essai, paquet de logs pour le support
+  async function logsPage() {
+    const s = await api('GET', '/api/v1/logs/syslog');
+    const f = h('form', {class: 'card wide'}, h('h2', {text: t('syslog_remote')}),
+      h('label', {class: 'check'}, h('input', {type: 'checkbox', name: 'enabled', checked: s.enabled}), t('syslog_enable')),
+      h('div', {class: 'grid3'}, field(t('server'), inp('host', s.host, {placeholder: 'syslog.example.com'})),
+        field(t('protocol'), sel('protocol', [['udp', 'UDP'], ['tcp', 'TCP'], ['tls', t('proto_tls')]], s.protocol)),
+        field(t('port'), inp('port', s.port, {type: 'number', min: 1, max: 65535})),
+        field(t('severity_min'), sel('severity', ['emerg', 'alert', 'crit', 'err', 'warning', 'notice', 'info', 'debug'], s.severity))),
+      field(t('ca_pem'), h('textarea', {name: 'ca_pem', rows: 2, placeholder: '-----BEGIN CERTIFICATE-----', text: s.ca_pem})),
+      h('p', {class: 'muted small', text: t('syslog_help')}),
+      h('div', {class: 'actions'}, h('button', {class: 'btn secondary', type: 'button', onclick: async () => { try { await api('POST', '/api/v1/logs/syslog/test'); toast(t('test_message_sent')); } catch (x) { toast(x.message, true); } }}, t('test_message')),
+        h('button', {class: 'btn', type: 'submit'}, t('save'))));
+    const proto = f.querySelector('[name=protocol]'), port = f.querySelector('[name=port]');
+    proto.onchange = () => { port.value = proto.value === 'tls' ? 6514 : 514; };
+    f.onsubmit = async e => { e.preventDefault(); const v = form(f); try { await api('PUT', '/api/v1/logs/syslog', {enabled: v.enabled, host: v.host.trim(), port: v.port, protocol: v.protocol, severity: v.severity, ca_pem: v.ca_pem.trim()}); toast(t('applied')); } catch (x) { toast(x.message, true); } };
+    const b = card(t('support_bundle'), h('p', {class: 'muted small', text: t('support_help')}), h('div', {class: 'actions'}, h('a', {class: 'btn', href: '/api/v1/logs/bundle'}, t('download'))));
+    page(t('nav_logs'), null, f, b);
+  }
+
+  // Journal d'audit : date, acteur, méthode, action, objet, résultat, adresse ; filtres ; vérification de la chaîne
+  let afilter = 'all';
+  async function auditPage() {
+    const au = await api('GET', '/api/v1/audit?limit=1000');
+    const filt = {all: () => true, ok: e => e.result !== 'failure', fail: e => e.result === 'failure',
+      change: e => !/^auth\.|\.test$|^update\.check$|^logs\.bundle$/.test(e.action), login: e => /^auth\./.test(e.action)};
+    const bar = h('div', {class: 'bar'}, ...['all', 'ok', 'fail', 'change', 'login'].map(k => h('button', {class: 'btn ' + (afilter === k ? '' : 'secondary'), type: 'button', onclick: () => { afilter = k; auditPage(); }}, t('af_' + k))),
+      h('span', {class: 'spacer'}), h('button', {class: 'btn secondary', type: 'button', onclick: async () => { try { const r = await api('GET', '/api/v1/audit/verify'); toast(r.chain_ok ? t('audit_ok') : t('audit_broken'), !r.chain_ok); } catch (x) { toast(x.message, true); } }}, t('verify_chain')));
+    const at = h('table', {}, h('tr', {}, ...['date', 'actor', 'method', 'action', 'object', 'result', 'address'].map(k => h('th', {text: t('col_' + k)}))));
+    au.entries.filter(filt[afilter]).slice(0, 500).forEach(e => at.append(h('tr', {}, h('td', {class: 'nowrap', text: when(e.ts)}), h('td', {class: 'mono', text: e.actor}),
+      h('td', {text: e.method ? t('method_' + e.method) : '—'}), h('td', {class: 'mono', text: e.action}), h('td', {class: 'mono small detail', text: JSON.stringify(e.detail)}),
+      h('td', {class: e.result === 'failure' ? 'danger' : 'ok', text: e.result === 'failure' ? t('failure') : t('success')}), h('td', {class: 'mono', text: e.ip || '—'}))));
+    page(t('nav_audit'), null, h('div', {class: 'card wide'}, h('p', {class: au.chain_ok ? 'ok' : 'danger', text: au.chain_ok ? t('audit_ok') : t('audit_broken')}), bar, at));
   }
 
   // À propos : nom, versions, auteurs, licence et code source (AGPL-3.0 §13), slogan ; accessible sans connexion
@@ -633,6 +1166,9 @@
         h('dt', {text: t('repository')}), h('dd', {}, h('a', {href: a.repository_url, target: '_blank', rel: 'noopener'}, a.repository_url)),
         h('dt', {text: t('engine')}), h('dd', {text: t('engine_value')})),
       h('blockquote', {class: 'about-slogan'}, h('p', {text: t('slogan_1')}), h('p', {class: 'about-slogan-2', text: t('slogan_2')})),
+      me ? h('div', {class: 'actions left'}, h('button', {class: 'btn secondary', type: 'button', onclick: async () => {
+        try { const r = await api('POST', '/api/v1/updates/check'); toast(r.available ? t('update_available', {v: r.latest}) : t('up_to_date') + (r.latest ? ' (' + r.latest + ')' : '')); } catch (x) { toast(x.message, true); }
+      }}, t('check_updates'))) : '',
       h('p', {class: 'warnbox', text: t('airgap_warning')}))));
   }
 
@@ -655,7 +1191,7 @@
       box.querySelectorAll('[data-' + K.lang() + ']').forEach(e => { e.textContent = e.getAttribute('data-' + K.lang()); });
       return h('div', {class: 'card wide'}, h('h2', {text: K.lang() === 'fr' ? s.fr : s.en}), box);
     });
-    main.append(h('div', {class: 'cards'},
+    main.append(h('h1', {text: t('ports')}), h('div', {class: 'cards'},
       h('div', {class: 'card wide'}, h('h2', {text: t('ports_title')}), h('p', {class: 'muted', text: t('ports_help')}), tb,
         h('ul', {}, ...p.notes.map(n => h('li', {text: n[i]})))),
       ...schemas,
@@ -666,21 +1202,22 @@
   }
 
   // ------------------------------------------------------------------ routage
+  const PAGES = {'#/libraries': [libraries, 'reader'], '#/journal': [journal, 'reader'], '#/access': [accessPage, 'admin'],
+    '#/settings': [settingsPage, 'admin'], '#/system': [systemPage, 'reader'], '#/updates': [updatesPage, 'reader'],
+    '#/config': [configPage, 'admin'], '#/alerts': [alertsPage, 'admin'], '#/logs': [logsPage, 'admin'],
+    '#/audit': [auditPage, 'reader'], '#/ports': [portsPage, 'reader']};
   async function route(soft) {
     clearTimeout(timer);
     if (!$('#modal').hidden && soft) { timer = setTimeout(() => route(true), 3000); return; }
     chrome();
-    const hsh = location.hash || '#/';
+    const hsh = (location.hash || '#/').split('?')[0];
     if (hsh === '#/about') return aboutPage().catch(x => toast(x.message, true));
     if (!me) return loginPage().catch(x => toast(x.message, true));
+    if (me.wizard_pending && !soft) return wizardRest().catch(x => toast(x.message, true));
     try {
-      if (hsh === '#/' || hsh === '') await dashboard();
-      else if (hsh === '#/libraries') await libraries();
+      if (hsh === '#/' || hsh === '' || hsh === '#/login') await dashboard();
       else if (hsh.startsWith('#/library/')) await library(Number(hsh.split('/')[2]), soft);
-      else if (hsh === '#/journal') await journal(soft);
-      else if (hsh === '#/config') await configPage();
-      else if (hsh === '#/system') await systemPage();
-      else if (hsh === '#/ports') await portsPage();
+      else if (PAGES[hsh] && can(PAGES[hsh][1])) await PAGES[hsh][0](soft);
       else location.hash = '#/';
     } catch (x) {
       toast(x.message, true);
@@ -689,19 +1226,13 @@
   }
 
   async function start() {
-    try { me = await api('GET', '/api/me'); } catch (x) { me = null; }
+    try { me = await api('GET', '/api/v1/me'); } catch (x) { me = null; }
     route();
+    if (me && me.ovf_password && !me.wizard_pending) ovfPasswordOffer();
   }
 
   window.addEventListener('hashchange', () => route());
-  $('#logout').onclick = async () => { await api('POST', '/api/logout'); me = null; $('#logout').hidden = true; route(); };
-  $('#about-btn').onclick = () => { location.hash = '#/about'; };
-  const ls = $('#lang');
-  ls.value = K.lang();
-  ls.onchange = () => { K.setLang(ls.value); translateStatic(); route(); };
-  const th = $('#theme');
-  th.value = window.KTheme.get();
-  th.onchange = () => window.KTheme.set(th.value);
+  userMenu();
   translateStatic();
   start();
 })();

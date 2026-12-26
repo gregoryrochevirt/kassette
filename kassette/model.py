@@ -39,7 +39,8 @@ HOST_RE = r'^[a-z][a-z0-9-]{0,62}$'
 BARCODE_RE = r'^[A-Z0-9]{1,12}$'
 IQN_RE = r'^(iqn\.\d{4}-\d{2}\.[a-z0-9][a-z0-9.-]*(:[a-z0-9.:_-]+)?|eui\.[0-9a-f]{16}|naa\.([0-9a-f]{16}|[0-9a-f]{32}))$'
 CHAP_USER_RE = r'^[!-~]{1,255}$'
-USER_RE = r'^[a-z][a-z0-9._-]{0,31}$'
+# identifiant du compte admin : règle commune des appliances (3 à 32 caractères, minuscule en tête, sans point)
+USER_RE = r'^[a-z][a-z0-9_-]{2,31}$'
 SCRYPT_HASH = r'^scrypt\$15\$8\$1\$[A-Za-z0-9+/]{22}==\$[A-Za-z0-9+/]{43}=$'
 
 
@@ -74,6 +75,16 @@ class Network(Strict):
     address: str | None = None        # 192.0.2.10/24
     gateway: str | None = None
     dns: list[str] = Field(default_factory=list, max_length=4)
+    search: list[str] = Field(default_factory=list, max_length=6)    # domaines de recherche DNS (adresse fixe)
+
+    @field_validator('search')
+    @classmethod
+    def _search(cls, v):
+        for d in v:
+            if not re.fullmatch(r'^(?=.{1,253}$)[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?'
+                                r'(\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$', d):
+                raise ValueError(f'invalid search domain: {d}')
+        return v
 
     @model_validator(mode='after')
     def _coherence(self):
@@ -95,6 +106,127 @@ class Network(Strict):
 class Admin(Strict):
     username: str = Field('kassette-admin', pattern=USER_RE)
     password_hash: str | None = Field(None, pattern=SCRYPT_HASH)
+    # double authentification (TOTP) exigée à la connexion ; False : mot de passe seul (choix à l'assistant, propriété
+    # OVF kassette.admin_totp décochée, profil). Absent d'un fichier : True (comportement de la 0.1.0).
+    totp: bool = True
+
+
+ROLES = ('reader', 'operator', 'admin')       # Lecture, Opérateur, Administrateur : chaque niveau inclut le précédent
+Role = Literal['reader', 'operator', 'admin']
+_GROUP_RE = r'^[^\x00-\x1f]{1,256}$'
+
+
+def _groups(v: list[str]) -> list[str]:
+    for g in v:
+        if not re.fullmatch(_GROUP_RE, g):
+            raise ValueError(f'invalid group: {g}')
+    return v
+
+
+class Account(Strict):
+    """Compte local supplémentaire (le compte principal est « admin »). TOTP : secret dans Secrets.accounts_totp."""
+    username: str = Field(pattern=USER_RE)
+    role: Role = 'reader'
+    password_hash: str | None = Field(None, pattern=SCRYPT_HASH)
+    totp: bool = False
+
+
+class GroupRoles(Strict):
+    admin: list[str] = Field(default_factory=list, max_length=32)
+    operator: list[str] = Field(default_factory=list, max_length=32)
+    reader: list[str] = Field(default_factory=list, max_length=32)
+
+    _v = field_validator('admin', 'operator', 'reader')(classmethod(lambda cls, v: _groups(v)))
+
+
+class Oidc(Strict):
+    """Keycloak (OIDC) : flux « authorization code » + PKCE ; secret du client dans Secrets.oidc_secret."""
+    enabled: bool = False
+    issuer: str = Field('', max_length=500, pattern=r'^(https://\S+)?$')
+    client_id: str = Field('kassette', pattern=r'^[A-Za-z0-9._:-]{1,200}$')
+    scopes: str = Field('openid profile email', pattern=r'^[A-Za-z0-9._: -]{1,300}$')
+    groups_claim: str = Field('groups', pattern=r'^[A-Za-z0-9._:-]{1,100}$')
+    username_claim: str = Field('preferred_username', pattern=r'^[A-Za-z0-9._:-]{1,100}$')
+    groups: GroupRoles = Field(default_factory=lambda: GroupRoles(admin=['dl-kassette-fc'], operator=['dl-kassette-rw'],
+                                                                   reader=['dl-kassette-ro']))
+
+
+class Ad(Strict):
+    """Active Directory en LDAPS : compte de liaison (mot de passe dans Secrets.ad_password), groupes imbriqués."""
+    enabled: bool = False
+    servers: list[str] = Field(default_factory=list, max_length=8)
+    base_dn: str = Field('', max_length=500)
+    bind_dn: str = Field('', max_length=500)
+    user_attribute: str = Field('sAMAccountName', pattern=r'^[A-Za-z][A-Za-z0-9-]{0,63}$')
+    ca_pem: str = Field('', max_length=20000)
+    groups: GroupRoles = Field(default_factory=GroupRoles)
+
+    @field_validator('servers')
+    @classmethod
+    def _servers(cls, v):
+        for u in v:
+            if not re.fullmatch(r'^ldaps://[A-Za-z0-9.-]{1,253}(:\d{1,5})?$', u):
+                raise ValueError(f'invalid LDAPS server: {u}')
+        return v
+
+
+class Access(Strict):
+    oidc: Oidc = Field(default_factory=Oidc)
+    ad: Ad = Field(default_factory=Ad)
+    accounts: list[Account] = Field(default_factory=list, max_length=32)
+    ssh_keys: list[str] = Field(default_factory=list, max_length=32)     # clés autorisées du compte kassette-ops
+
+    @field_validator('ssh_keys')
+    @classmethod
+    def _keys(cls, v):
+        for k in v:
+            if not re.fullmatch(r'^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521)|sk-ssh-ed25519@openssh\.com) '
+                                r'[A-Za-z0-9+/=]{40,1000}( [!-~][ -~]{0,200})?$', k):
+                raise ValueError('invalid SSH public key')
+        return v
+
+
+class Smtp(Strict):
+    provider: Literal['relay', 'gmail', 'm365', 'outlook'] = 'relay'
+    host: str = Field('', pattern=r'^[A-Za-z0-9.-]{0,253}$')
+    port: int = Field(587, ge=1, le=65535)
+    security: Literal['none', 'starttls', 'tls'] = 'starttls'
+    auth: Literal['none', 'password', 'xoauth2'] = 'none'
+    username: str = Field('', max_length=320)
+    sender: str = Field('', max_length=320)
+    oauth_tenant: str = Field('common', pattern=r'^[A-Za-z0-9.-]{1,100}$')
+    oauth_client_id: str = Field('', pattern=r'^[A-Za-z0-9-]{0,64}$')
+
+
+class Alerts(Strict):
+    enabled: bool = False
+    smtp: Smtp = Field(default_factory=Smtp)
+    recipients: list[str] = Field(default_factory=list, max_length=16)
+    report: Literal['off', 'daily', 'weekly'] = 'off'
+    report_hour: int = Field(7, ge=0, le=23)
+
+    @field_validator('recipients')
+    @classmethod
+    def _rcpt(cls, v):
+        for a in v:
+            if not re.fullmatch(r'^[^@\s]{1,64}@[A-Za-z0-9.-]{1,253}$', a):
+                raise ValueError(f'invalid e-mail address: {a}')
+        return v
+
+
+class Syslog(Strict):
+    """Envoi des journaux à un serveur syslog distant (rsyslog, RFC 5424)."""
+    enabled: bool = False
+    host: str = Field('', pattern=r'^[A-Za-z0-9.:-]{0,253}$')
+    port: int = Field(514, ge=1, le=65535)
+    protocol: Literal['udp', 'tcp', 'tls'] = 'udp'
+    severity: Literal['emerg', 'alert', 'crit', 'err', 'warning', 'notice', 'info', 'debug'] = 'info'
+    ca_pem: str = Field('', max_length=20000)
+
+
+class Updates(Strict):
+    source: Literal['github', 'gitlab', 'http', 'file'] = 'github'
+    url: str = Field('', max_length=500, pattern=r'^(https?://\S+)?$')    # GitLab : URL du projet ; HTTP : URL de latest.json
 
 
 class Iscsi(Strict):
@@ -191,6 +323,11 @@ class EncryptedSecrets(Strict):
 class Secrets(Strict):
     """Secrets en clair (jamais écrits ainsi dans un fichier exporté)."""
     admin_totp: str | None = Field(None, pattern=r'^[A-Z2-7]{16,64}$')
+    accounts_totp: dict[str, str] = Field(default_factory=dict)        # comptes locaux supplémentaires
+    oidc_secret: str | None = Field(None, max_length=500)
+    ad_password: str | None = Field(None, max_length=500)
+    smtp_password: str | None = Field(None, max_length=500)
+    smtp_oauth_refresh: str | None = Field(None, max_length=8000)
     # clé « <id bibliothèque>/<iqn> » → secret CHAP (12 à 255 octets imprimables, sans blanc)
     chap: dict[str, str] = Field(default_factory=dict)
 
@@ -213,6 +350,10 @@ class Config(Strict):
     network: Network = Field(default_factory=Network)
     admin: Admin = Field(default_factory=Admin)
     iscsi: Iscsi = Field(default_factory=Iscsi)
+    access: Access = Field(default_factory=Access)
+    alerts: Alerts = Field(default_factory=Alerts)
+    syslog: Syslog = Field(default_factory=Syslog)
+    updates: Updates = Field(default_factory=Updates)
     libraries: list[Library] = Field(default_factory=list, max_length=9)
     # dans un fichier : secrets chiffrés (encrypted) ou absents ; « plain » n'est accepté qu'à l'import local
     secrets: EncryptedSecrets | None = None

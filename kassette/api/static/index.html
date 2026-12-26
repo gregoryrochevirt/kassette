@@ -14,15 +14,16 @@
 <body>
 <header id="top">
   <div class="brand"><img src="/static/logo.svg" alt="" width="26" height="26"><span>kassette</span><span id="host" class="host"></span></div>
-  <nav id="tabs"></nav>
-  <div class="right">
-    <select id="theme" data-i18n-aria="theme"><option value="auto" data-i18n="theme_auto"></option><option value="light" data-i18n="theme_light"></option><option value="dark" data-i18n="theme_dark"></option></select>
-    <select id="lang" data-i18n-aria="language"><option value="en">EN</option><option value="fr">FR</option></select>
-    <button id="about-btn" class="link" type="button" data-i18n="about"></button>
-    <button id="logout" class="link" type="button" data-i18n="logout" hidden></button>
+  <span class="spacer"></span>
+  <div id="usermenu" class="usermenu" hidden>
+    <button id="userbtn" class="userbtn" type="button" aria-haspopup="true" aria-expanded="false"></button>
+    <div id="userpop" class="userpop" role="menu" hidden></div>
   </div>
 </header>
-<main id="main"></main>
+<div id="layout">
+  <aside id="side" hidden><nav id="nav"></nav><div class="side-foot" id="side-foot"></div></aside>
+  <main id="main"></main>
+</div>
 <div id="modal" class="modal" hidden><div class="dialog" role="dialog" aria-modal="true"><div id="modal-body"></div></div></div>
 <div id="toast" class="toast" hidden></div>
 <script src="/static/i18n.js"></script>

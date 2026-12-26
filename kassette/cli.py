@@ -1,10 +1,13 @@
-"""kassette-ctl : console root.
+"""kassette-ctl : commandes de la console (root ; le compte console kassette-ops les lance par sudo).
 
-  firstboot        à chaque démarrage (idempotent) : utilisateur et dossiers, certificat autosigné, fichier de
-                   configuration du premier démarrage, code d'installation et adresse affichés sur la console
-  seal [--poweroff] retire de la machine modèle (construction de l'OVA) secrets, état, clés SSH d'hôte, machine-id
-  reset-admin      efface le compte admin : la console affiche un nouveau code d'installation
-  status           état du moteur (JSON)
+  firstboot          à chaque démarrage (idempotent) : utilisateur et dossiers, fichier de configuration ou
+                     propriétés OVF du premier démarrage, certificat autosigné, bannière de la console
+  reset-admin        efface le mot de passe et le secret TOTP du compte admin, ferme les sessions, affiche un nouveau
+                     code d'enrôlement (procédure de secours)
+  enroll-code [--new] affiche (ou renouvelle) le code d'enrôlement tant qu'aucun compte n'existe
+  version            version de kassette
+  seal [--poweroff]  retire de la machine modèle (construction de l'OVA) secrets, état, clés SSH d'hôte, machine-id
+  status             état du moteur (JSON)
 """
 from __future__ import annotations
 
@@ -12,6 +15,7 @@ import argparse
 import glob
 import json
 import os
+import re
 import secrets
 import shutil
 import subprocess
@@ -20,6 +24,9 @@ import sys
 STATE = '/var/lib/kassette'
 TLS = f'{STATE}/tls'
 ISSUE = '/etc/issue.d/kassette.issue'
+CONSOLE_USER = 'kassette-ops'
+# propriétés OVF communes des appliances (préfixe kassette.), lues au premier démarrage sans fichier de configuration
+OVF_COMMUNES = ('hostname', 'ntp', 'ip', 'gateway', 'dns', 'domain', 'admin_user', 'admin_password', 'admin_totp')
 FIRST_SOURCES = ('/etc/kassette/install-config.yaml', '/boot/kassette-config.yaml')
 
 
@@ -40,14 +47,30 @@ def ensure_user():
     os.makedirs('/var/lib/kassette/cartridges', exist_ok=True)
 
 
+def _own(*names):
+    """Fichiers d'état écrits par root : rendus à l'utilisateur kassette (l'API les lit et les réécrit)."""
+    for n in names:
+        p = f'{STATE}/{n}'
+        if os.path.exists(p):
+            shutil.chown(p, 'kassette', 'kassette')
+
+
 def ensure_tls():
+    """Certificat autosigné de l'interface : nom d'hôte, et nom complet quand un domaine de recherche est réglé."""
     cert, key = f'{TLS}/cert.pem', f'{TLS}/key.pem'
     if os.path.exists(cert) and os.path.exists(key):
         return
     host = os.uname().nodename
+    names = [host, f'{host}.local']
+    try:
+        from .api import store
+        store.DIR = STATE
+        names += [f'{host}.{d}' for d in store.load_config().network.search[:1]]
+    except Exception:
+        pass
     sh(['openssl', 'req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes',
-        '-days', '3650', '-subj', f'/CN={host}', '-addext', f'subjectAltName=DNS:{host},DNS:{host}.local',
-        '-keyout', key, '-out', cert])
+        '-days', '3650', '-subj', f'/CN={names[-1] if len(names) > 2 else host}',
+        '-addext', 'subjectAltName=' + ','.join(f'DNS:{n}' for n in names), '-keyout', key, '-out', cert])
     for f in (cert, key):
         shutil.chown(f, 'kassette', 'kassette')
         os.chmod(f, 0o640 if f == cert else 0o600)
@@ -90,8 +113,9 @@ def guestinfo(key: str) -> str | None:
 
 
 def first_config():
-    """Fichier de configuration du premier démarrage, une seule fois : fichier laissé par l'installation, ou
-    propriétés OVF / guestinfo « kassette.config » (YAML, ou base64:…) et « kassette.passphrase »."""
+    """Premier démarrage, une seule fois : fichier laissé par l'installation, ou propriété OVF / guestinfo
+    « kassette.config » (YAML, ou base64:…) et « kassette.passphrase » ; sans fichier, propriétés OVF communes
+    (nom d'hôte, NTP, réseau, compte administrateur, double authentification). Le fichier est prioritaire."""
     done = f'{STATE}/config-firstboot.json'
     if os.path.exists(done):
         return
@@ -100,8 +124,8 @@ def first_config():
         if os.path.exists(p):
             text, source = open(p, encoding='utf-8').read(), p
             break
+    ovf = ovf_properties()
     if text is None:
-        ovf = ovf_properties()
         v = ovf.get('kassette.config') or guestinfo('kassette.config')
         if v:
             import base64
@@ -121,27 +145,127 @@ def first_config():
         for p in FIRST_SOURCES:
             if os.path.exists(p):
                 os.unlink(p)
+    else:
+        props = {k: ovf.get(f'kassette.{k}', '') for k in OVF_COMMUNES}
+        if any((v or '').strip() for v in props.values()):
+            report['source'] = 'ovf-properties'
+            try:
+                cfg, admin = config_ovf(props)
+                net = any(props[k].strip() for k in ('ip', 'gateway', 'dns', 'domain')) or '.' in props['hostname']
+                report.update(apply_config(cfg, None, network=net))
+                report['applied'] = True
+                report['admin'] = admin_ovf(admin)
+            except Exception as e:
+                report['error'] = str(e)
+                print(f'kassette firstboot: OVF properties refused: {e}', file=sys.stderr)
     with open(done, 'w') as f:
         json.dump(report, f)
     shutil.chown(done, 'kassette', 'kassette')
 
 
-def ovf_properties() -> dict:
-    env = guestinfo('ovfEnv')
+def vrai(v: str | None) -> bool:
+    """Booléen OVF : « true » / « True » (client vSphere) ; toute autre valeur = faux."""
+    return (v or '').strip().lower() in ('true', '1', 'yes', 'oui', 'on')
+
+
+def _liste(v: str | None) -> list[str]:
+    return [x for x in re.split(r'[\s,;]+', v or '') if x]
+
+
+def config_ovf(props: dict):
+    """Document kassette-config tiré des propriétés OVF communes (sans préfixe) et compte administrateur demandé.
+
+    Renvoie (Config, admin) ; admin = {'username', 'password', 'totp', 'refused'} : 'refused' = clé du message commun
+    (identifiant ou mot de passe refusé : code d'enrôlement sur la console). Le mot de passe n'est gardé que sous forme
+    d'empreinte scrypt ; le mot de passe en clair ne sert qu'au compte console."""
+    from . import crypto
+    from .model import USER_RE, Config
+    v = {k: (props.get(k) or '').strip() for k in OVF_COMMUNES}
+    d: dict = {'meta': {'comment': 'OVF properties'}}
+    sy: dict = {}
+    search = _liste(v['domain'])
+    if v['hostname']:
+        h = v['hostname'].lower().rstrip('.')
+        short, _, dom = h.partition('.')
+        sy['hostname'] = short
+        if dom and not search:
+            search = [dom]
+    if v['ntp']:
+        sy['ntp'] = _liste(v['ntp'])
+    if sy:
+        d['system'] = sy
+    if v['ip']:
+        d['network'] = {'mode': 'static', 'address': v['ip'], 'gateway': v['gateway'] or None,
+                        'dns': _liste(v['dns']), 'search': search}
+    elif v['dns'] or search or v['gateway']:
+        d['network'] = {'mode': 'dhcp', 'dns': _liste(v['dns']), 'search': search}
+    admin = {'username': v['admin_user'] or 'kassette-admin', 'password': v['admin_password'] or None,
+             'totp': vrai(v['admin_totp']), 'refused': None}
+    if not re.fullmatch(USER_RE, admin['username']):
+        if admin['password']:
+            admin['refused'] = 'compte.identifiant'
+        admin['username'] = 'kassette-admin'
+    elif admin['password'] and len(admin['password']) < 12:
+        admin['refused'] = 'compte.mdp_court'
+    d['admin'] = {'username': admin['username'], 'totp': admin['totp']}
+    if admin['password'] and not admin['refused']:
+        d['admin']['password_hash'] = crypto.hash_password(admin['password'])
+    return Config.model_validate(d), admin
+
+
+def admin_ovf(admin: dict) -> dict:
+    """Suites du compte de l'OVF : marque « mot de passe de l'OVF » (changement proposé à la première connexion) et
+    compte console kassette-ops avec le même mot de passe (secours : console, puis sudo kassette-ctl reset-admin).
+    Compte rendu sans secret."""
+    out = {'username': admin['username'], 'totp': admin['totp'], 'refused': admin['refused'], 'console': False}
+    if not admin['password'] or admin['refused']:
+        return out
+    from .api import store
+    store.DIR = STATE
+    d = store.read_json('auth.json', {}) or {}
+    d['ovf_password'] = True
+    d['wizard'] = 'pending'          # assistant : étapes Machine, Accès centralisé, Terminé à la première connexion
+    d['wizard_steps'] = ['account'] + (['totp'] if admin['totp'] else []) + ['machine', 'access', 'done']
+    store.write_json('auth.json', d)
+    _own('auth.json')
+    try:
+        subprocess.run(['id', CONSOLE_USER], check=True, capture_output=True)
+        subprocess.run(['chpasswd'], input=f'{CONSOLE_USER}:{admin["password"]}\n', text=True, check=True,
+                       capture_output=True)
+        subprocess.run(['usermod', '-U', CONSOLE_USER], check=False, capture_output=True)
+        out['console'] = True
+    except (OSError, subprocess.CalledProcessError) as e:
+        print(f'kassette firstboot: console account {CONSOLE_USER} unchanged: {e}', file=sys.stderr)
+    return out
+
+
+def ovf_properties(env: str | None = None) -> dict:
+    """Propriétés de l'environnement OVF (guestinfo.ovfEnv) : valeurs XML décodées (&amp;, &lt;, &quot;…)."""
+    env = guestinfo('ovfEnv') if env is None else env
     if not env:
         return {}
-    import re
-    return {m.group(1): m.group(2) for m in re.finditer(r'oe:key="([^"]+)"\s+oe:value="([^"]*)"', env)}
+    import html
+    return {html.unescape(m.group(1)): html.unescape(m.group(2))
+            for m in re.finditer(r'oe:key="([^"]+)"\s+oe:value="([^"]*)"', env)}
 
 
 def apply_file(text: str, passphrase: str | None) -> dict:
     from . import configfile
+    cfg, sec = configfile.parse(text, passphrase)
+    return apply_config(cfg, sec)
+
+
+def apply_config(cfg, sec, network: bool = True) -> dict:
+    """Document appliqué au premier démarrage (personne n'est connecté) : système et réseau directement, puis
+    bibliothèques (s'il y en a), configuration et secrets enregistrés."""
     from .agent import ops, system
     from .api import store
-    cfg, sec = configfile.parse(text, passphrase)
+    from .model import Secrets
+    sec = sec or Secrets()
     store.DIR = STATE
     # réseau et système directement (personne n'est connecté)
-    rep = {'system': system.apply_system(cfg.system.model_dump(mode='json'), cfg.network.model_dump(mode='json'))}
+    rep = {'system': system.apply_system(cfg.system.model_dump(mode='json'),
+                                         cfg.network.model_dump(mode='json') if network else None)}
     from .api.main import ensure_chap, machine_id
     from . import mhvtl
     for lib in cfg.libraries:
@@ -151,8 +275,23 @@ def apply_file(text: str, passphrase: str | None) -> dict:
     cur.chap.update(sec.chap)
     if sec.admin_totp and cfg.admin.password_hash:
         cur.admin_totp = sec.admin_totp
+    for k in ('oidc_secret', 'ad_password', 'smtp_password', 'smtp_oauth_refresh'):
+        if getattr(sec, k):
+            setattr(cur, k, getattr(sec, k))
+    cur.accounts_totp.update(sec.accounts_totp)
+    # envoi syslog et clés SSH du compte de maintenance du fichier
+    from .agent import admin as agent_admin
+    for name, fn, arg, on in (('syslog', agent_admin.syslog_apply, cfg.syslog, cfg.syslog.enabled),
+                              ('ssh', agent_admin.ssh_keys_apply, cfg.access, bool(cfg.access.ssh_keys))):
+        if not on:
+            continue
+        try:
+            rep[name] = fn(arg.model_dump(mode='json'))
+        except Exception as e:
+            rep[name] = {'error': str(e)}
     created = ensure_chap(cfg, cur)
-    rep['apply'] = ops.apply(cfg.model_dump(mode='json'), cur.chap, force=True, start=False)
+    if cfg.libraries:
+        rep['apply'] = ops.apply(cfg.model_dump(mode='json'), cur.chap, force=True, start=False)
     rep['chap_created'] = [{k: v for k, v in c.items() if k != 'secret'} for c in created]
     store.save_secrets(cur)
     store.save_config(cfg)
@@ -163,35 +302,67 @@ def apply_file(text: str, passphrase: str | None) -> dict:
     return rep
 
 
+def new_code() -> str:
+    """Code d'enrôlement XXXX-XXXX-XXXX-XXXX (16 hexadécimaux majuscules), écrit avant affichage (fsync + renommage :
+    un arrêt brutal ne laisse pas un fichier vide)."""
+    code = '-'.join(secrets.token_hex(2).upper() for _ in range(4))
+    code_p = f'{STATE}/setup-code'
+    tmp = code_p + '.tmp'
+    with open(tmp, 'w') as f:
+        f.write(code + '\n')
+        f.flush()
+        os.fsync(f.fileno())
+    shutil.chown(tmp, 'kassette', 'kassette')
+    os.chmod(tmp, 0o640)
+    os.replace(tmp, code_p)
+    return code
+
+
+def cert_fingerprint() -> str | None:
+    r = subprocess.run(['openssl', 'x509', '-noout', '-fingerprint', '-sha256', '-in', f'{TLS}/cert.pem'],
+                       text=True, capture_output=True)
+    return r.stdout.strip().split('=', 1)[1] if r.returncode == 0 and '=' in r.stdout else None
+
+
+def issue_text(version: str, fingerprint: str | None, username: str, mode: str, code: str | None,
+               refused: str | None = None) -> str:
+    """Bannière de la console, français / anglais (règle commune des appliances, § 3.1). « \\4 » : adresse IPv4
+    résolue par agetty à l'affichage (le bail DHCP arrive souvent après ce service)."""
+    from . import messages
+    lines = ['', f'kassette {version}', 'Administration : https://\\4/']
+    if fingerprint:
+        lines.append(f'Empreinte du certificat / certificate fingerprint : {fingerprint}')
+    lines.append(f'Compte administrateur / administrator account : {username}')
+    if refused and mode == 'code':
+        r_fr, r_en = messages.MSG[refused]
+        lines += [messages.text('console.ovf_refuse', 'fr', raison=r_fr.rstrip('.')),
+                  messages.text('console.ovf_refuse', 'en', reason=r_en.rstrip('.'))]
+    if mode == 'code' and code:
+        lines.append(f'Code d\'enrôlement / enrolment code : {code}')
+    elif mode == 'password':
+        lines += ['Première connexion : identifiant + mot de passe, puis double authentification (QR code).',
+                  'First sign-in: user name + password, then two-factor authentication (QR code).']
+    lines += [f'Mot de passe oublié / forgotten password : connexion console {CONSOLE_USER}, puis '
+              f'« sudo kassette-ctl reset-admin »', '', '']
+    return '\n'.join(lines)
+
+
 def issue():
-    from .api import store
+    """Bannière /etc/issue.d/kassette.issue, réécrite à chaque démarrage, après la création du compte et après
+    reset-admin ; /etc/dhcpcd.exit-hook et if-up.d/kassette-issue relancent agetty --reload à chaque bail."""
+    from . import __version__
+    from .api import auth, store
     store.DIR = STATE
     cfg = store.load_config()
-    from .api import auth
-    # \4 : adresse IPv4 de la première interface active, résolue par agetty à l'affichage (le bail DHCP arrive
-    # souvent après ce service) ; /etc/dhcpcd.exit-hook et if-up.d/kassette-issue relancent agetty --reload.
-    lines = ['', '  kassette — virtual LTO tape library', '', '  Web interface: https://\\4/']
     mode = auth.setup_mode()
+    code = None
     if mode == 'code':
-        code_p = f'{STATE}/setup-code'
-        if not os.path.exists(code_p) or not open(code_p).read().strip():
-            # écrit sur disque avant affichage (fsync + renommage) : un arrêt brutal ne laisse pas un fichier vide
-            code = '-'.join(secrets.token_hex(2).upper() for _ in range(3))
-            tmp = code_p + '.tmp'
-            with open(tmp, 'w') as f:
-                f.write(code + '\n')
-                f.flush()
-                os.fsync(f.fileno())
-            shutil.chown(tmp, 'kassette', 'kassette')
-            os.chmod(tmp, 0o640)
-            os.replace(tmp, code_p)
-        lines.append(f'  Setup code:    {open(code_p).read().strip()}')
-    elif mode == 'password':
-        lines.append(f'  Sign in as {cfg.admin.username} (account from the configuration file), then enrol TOTP.')
-    lines += ['', '']
+        code = auth.setup_code() or new_code()
+    fb = store.read_json('config-firstboot.json', {}) or {}
+    refused = (fb.get('admin') or {}).get('refused')
     os.makedirs('/etc/issue.d', exist_ok=True)
-    with open(ISSUE, 'w') as f:
-        f.write('\n'.join(lines))
+    with open(ISSUE, 'w', encoding='utf-8') as f:
+        f.write(issue_text(__version__, cert_fingerprint(), cfg.admin.username, mode, code, refused))
     subprocess.run(['agetty', '--reload'], check=False, capture_output=True)
 
 
@@ -201,8 +372,8 @@ def cmd_firstboot(_a):
         subprocess.run(['systemctl', 'try-restart', 'ssh'], check=False)
     ensure_user()
     ensure_data_disk()
+    first_config()     # avant le certificat : nom d'hôte des propriétés OVF ou du fichier
     ensure_tls()
-    first_config()
     issue()
 
 
@@ -242,10 +413,14 @@ def cmd_seal(a):
         f.write('VERSION: 5\n\n')
     for f in glob.glob('/etc/ssh/ssh_host_*'):
         os.unlink(f)
-    for f in glob.glob('/home/kassette-ops/.ssh/authorized_keys') + ['/etc/sudoers.d/kassette-ops']:
+    # accès de construction retirés : clé SSH, sudo complet (kassette-ops-build), groupe sudo de l'installateur ; le
+    # compte console garde seulement /etc/sudoers.d/kassette-ops (paquet : kassette-ctl) et reste sans mot de passe
+    # jusqu'au premier démarrage (propriété OVF kassette.admin_password)
+    for f in glob.glob('/home/kassette-ops/.ssh/authorized_keys') + ['/etc/sudoers.d/kassette-ops-build']:
         if os.path.exists(f):
             os.unlink(f)
-    subprocess.run(['passwd', '-l', 'kassette-ops'], check=False, capture_output=True)
+    subprocess.run(['gpasswd', '-d', CONSOLE_USER, 'sudo'], check=False, capture_output=True)
+    subprocess.run(['usermod', '-p', '!*', CONSOLE_USER], check=False, capture_output=True)
     open('/etc/machine-id', 'w').close()
     if os.path.exists('/var/lib/dbus/machine-id'):
         os.unlink('/var/lib/dbus/machine-id')
@@ -256,6 +431,12 @@ def cmd_seal(a):
     with open('/run/systemd/journald.conf.d/kassette-seal.conf', 'w') as f:
         f.write('[Journal]\nStorage=volatile\n')
     subprocess.run(['systemctl', 'restart', 'systemd-journald'], check=False)
+    # rsyslog (dépendance du syslog distant) écrit aussi le journal en clair dans /var/log : arrêté, fichiers effacés
+    subprocess.run(['systemctl', 'stop', 'rsyslog.service', 'syslog.socket'], check=False, capture_output=True)
+    for pat in ('syslog', 'messages', 'auth.log', 'kern.log', 'cron.log', 'user.log', 'daemon.log', 'mail.*', 'debug'):
+        for f in glob.glob('/var/log/' + pat) + glob.glob('/var/log/' + pat + '.*'):
+            if os.path.isfile(f):
+                os.unlink(f)
     shutil.rmtree('/var/log/installer', ignore_errors=True)
     for d in glob.glob('/var/log/journal/*'):
         shutil.rmtree(d, ignore_errors=True)
@@ -314,7 +495,10 @@ def cmd_start_libraries(_a):
 
 
 def cmd_reset_admin(_a):
-    from .api import store
+    """Secours (console) : mot de passe et secret TOTP du compte admin effacés, sessions fermées, nouveau code
+    d'enrôlement affiché et écrit sur la bannière. Identifiant gardé (prérempli à l'enrôlement)."""
+    from . import messages
+    from .api import auth, store
     store.DIR = STATE
     cfg = store.load_config()
     cfg.admin.password_hash = None
@@ -322,11 +506,38 @@ def cmd_reset_admin(_a):
     sec = store.load_secrets()
     sec.admin_totp = None
     store.save_secrets(sec)
-    for f in ('config.json', 'secrets.json'):
-        shutil.chown(f'{STATE}/{f}', 'kassette', 'kassette')
-    store.audit('console', 'auth.reset-admin', {})
+    for f in ('setup-code', 'setup-pending.json', 'totp-pending.json'):
+        store.remove(f)
+    d = store.read_json('auth.json', {}) or {}
+    d.pop('ovf_password', None)
+    d['generation'] = int(d.get('generation', 1)) + 1      # sessions ouvertes fermées
+    store.write_json('auth.json', d)
+    _own('config.json', 'secrets.json', 'auth.json')
+    store.audit('console', 'admin.reset', {'username': cfg.admin.username}, method='console')
+    _own('audit.jsonl')
+    code = new_code()
     issue()
-    print(open(ISSUE).read())
+    print(messages.text('console.reset', 'fr', code=code))
+    print(messages.text('console.reset', 'en', code=code))
+    print(f'https://{(sh(["hostname", "-I"], check=False).stdout.split() or ["<adresse>"])[0]}/')
+
+
+def cmd_enroll_code(a):
+    from . import messages
+    from .api import auth, store
+    store.DIR = STATE
+    if auth.setup_mode() != 'code':
+        sys.exit(messages.bilingue('enrol.deja_fait'))
+    code = new_code() if a.new or not auth.setup_code() else auth.setup_code()
+    if a.new:
+        store.remove('setup-pending.json')
+    issue()
+    print(code)
+
+
+def cmd_version(_a):
+    from . import __version__
+    print(f'kassette {__version__}')
 
 
 def cmd_status(_a):
@@ -341,13 +552,18 @@ def main():
     x = s.add_parser('seal')
     x.add_argument('--poweroff', action='store_true')
     s.add_parser('reset-admin')
+    x = s.add_parser('enroll-code')
+    x.add_argument('--new', action='store_true')
+    s.add_parser('version')
     s.add_parser('status')
     s.add_parser('start-libraries')
     a = p.parse_args()
+    if a.cmd == 'version':
+        return cmd_version(a)
     if os.geteuid() != 0:
-        sys.exit('kassette-ctl: root required')
+        sys.exit('kassette-ctl: root required (sudo kassette-ctl …)')
     {'firstboot': cmd_firstboot, 'seal': cmd_seal, 'reset-admin': cmd_reset_admin, 'status': cmd_status,
-     'start-libraries': cmd_start_libraries}[a.cmd](a)
+     'start-libraries': cmd_start_libraries, 'enroll-code': cmd_enroll_code}[a.cmd](a)
 
 
 if __name__ == '__main__':

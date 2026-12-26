@@ -23,13 +23,15 @@ install -m 0644 "$ICI/../LICENSE" "$P/usr/share/kassette/LICENSE"
 install -d "$P/usr/share/kassette/sources"
 ls "$RACINE"/build/sources/mhvtl-*.tar.gz >/dev/null 2>&1 || { echo "source de mhVTL absent de build/sources/" >&2; exit 1; }
 install -m 0644 "$RACINE"/build/sources/mhvtl-*.tar.gz "$P/usr/share/kassette/sources/"
+install -d -m 0755 "$P/etc/sudoers.d"
+install -m 0440 "$ICI/debian/kassette-ops.sudoers" "$P/etc/sudoers.d/kassette-ops"
 install -d "$P/etc/network/if-up.d"
 install -m 0755 "$ICI/debian/kassette-issue.ifup" "$P/etc/network/if-up.d/kassette-issue"
 install -m 0644 "$ICI/debian/dhcpcd.exit-hook" "$P/etc/dhcpcd.exit-hook"
 printf 'APT::Periodic::Unattended-Upgrade "0";\nAPT::Periodic::Update-Package-Lists "0";\n' > "$P/etc/apt/apt.conf.d/20kassette-no-auto-update"
 sed "s/@VERSION@/$VER/" "$ICI/debian/control.in" > "$P/DEBIAN/control"
 for s in postinst prerm; do install -m 0755 "$ICI/debian/$s" "$P/DEBIAN/$s"; done
-printf '/etc/apt/apt.conf.d/20kassette-no-auto-update\n/etc/network/if-up.d/kassette-issue\n/etc/dhcpcd.exit-hook\n' > "$P/DEBIAN/conffiles"
+printf '/etc/apt/apt.conf.d/20kassette-no-auto-update\n/etc/network/if-up.d/kassette-issue\n/etc/dhcpcd.exit-hook\n/etc/sudoers.d/kassette-ops\n' > "$P/DEBIAN/conffiles"
 find "$P" -exec touch -h -d "@$SOURCE_DATE_EPOCH" {} +
 mkdir -p "$OUT"
 dpkg-deb --root-owner-group -Zxz --build "$P" "$OUT/kassette_${VER}_all.deb" >/dev/null

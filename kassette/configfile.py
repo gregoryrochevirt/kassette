@@ -15,7 +15,7 @@ import yaml
 from . import __version__, crypto
 from .model import Config, Secrets
 
-SECTIONS = ('system', 'network', 'admin', 'iscsi', 'libraries')
+SECTIONS = ('system', 'network', 'admin', 'iscsi', 'access', 'alerts', 'syslog', 'updates', 'libraries')
 MAX_BYTES = 4 << 20
 
 

@@ -1,23 +1,107 @@
 """Messages d'erreur de l'API en français. Les messages sont écrits en anglais dans le code ; l'API les traduit
 quand l'interface demande le français (en-tête X-Kassette-Lang: fr, sinon Accept-Language). Chaque entrée : motif
 (expression régulière sur le message anglais complet) → modèle français ({0}, {1}… = groupes du motif).
-tools/i18n-check.py vérifie que chaque message du code a une entrée."""
+tools/i18n-check.py vérifie que chaque message du code a une entrée.
+
+Messages communs des appliances (compte, double authentification, enrôlement, console : règle
+docs/socle-appliances-acces-admin.md du workspace, § 4) : MSG, clé commune → (français, anglais). L'API les renvoie
+avec leur clé ({"detail": texte, "key": clé}) ; l'interface les affiche dans sa langue à partir de la clé."""
 from __future__ import annotations
 
 import re
 
+MSG: dict[str, tuple[str, str]] = {
+    'auth.refus': ('Identifiant, mot de passe ou code refusé.', 'Invalid user name, password or code.'),
+    'auth.totp_requis': ('Saisir le code à 6 chiffres de l\'application d\'authentification.',
+                         'Enter the 6-digit code from the authenticator app.'),
+    'auth.totp_faux': ('Code incorrect : vérifier l\'heure du téléphone, puis réessayer.',
+                       'Incorrect code: check the phone\'s clock, then try again.'),
+    'auth.trop_essais': ('Trop d\'échecs : réessayer dans 5 minutes.', 'Too many failed attempts: try again in 5 minutes.'),
+    'auth.session': ('Session expirée : se reconnecter.', 'Session expired: sign in again.'),
+    'enrol.code_faux': ('Code d\'enrôlement incorrect (affiché sur la console de la VM).',
+                        'Incorrect enrolment code (shown on the VM console).'),
+    'enrol.deja_fait': ('Le compte administrateur existe déjà.', 'The administrator account already exists.'),
+    'enrol.expire': ('Session d\'enrôlement expirée : recommencer.', 'Enrolment session expired: start again.'),
+    'compte.identifiant': ('Identifiant : 3 à 32 caractères, minuscule en tête, puis minuscules, chiffres, « _ » ou « - ».',
+                           'User name: 3 to 32 characters, lowercase letter first, then lowercase letters, digits, "_" or "-".'),
+    'compte.mdp_court': ('Mot de passe : 12 caractères minimum.', 'Password: at least 12 characters.'),
+    'compte.mdp_differents': ('Les deux mots de passe diffèrent.', 'The two passwords differ.'),
+    'compte.mdp_actuel': ('Mot de passe actuel incorrect.', 'Current password is incorrect.'),
+    'compte.mdp_change': ('Mot de passe changé.', 'Password changed.'),
+    'totp.active': ('Double authentification activée.', 'Two-factor authentication enabled.'),
+    'totp.desactive': ('Double authentification désactivée.', 'Two-factor authentication disabled.'),
+    'totp.secret': ('À saisir dans l\'application si le QR code ne peut pas être scanné.',
+                    'Enter it in the app if the QR code cannot be scanned.'),
+    'console.reset': ('Compte administrateur réinitialisé ; nouveau code d\'enrôlement : {code}',
+                      'Administrator account reset; new enrolment code: {code}'),
+    'console.ovf_refuse': ('Mot de passe de l\'OVF refusé ({raison}) : code d\'enrôlement affiché ci-dessous.',
+                           'OVF password rejected ({reason}): enrolment code shown below.'),
+    # socle d'administration des applis locales (docs/socle-administration-applis.md)
+    'auth.reauth': ('Confirmer avec le mot de passe ou le code TOTP.', 'Confirm with your password or TOTP code.'),
+    'acces.role': ('Droits insuffisants : rôle {role} requis.', 'Insufficient rights: {role} role required.'),
+    'acces.pas_local': ('Réservé aux comptes locaux.', 'Local accounts only.'),
+    'acces.compte_inconnu': ('Compte local inconnu.', 'Unknown local account.'),
+    'acces.compte_existe': ('Ce compte local existe déjà.', 'This local account already exists.'),
+    'acces.dernier_admin': ('Le compte administrateur principal ne peut pas être supprimé.',
+                            'The main administrator account cannot be deleted.'),
+    'acces.aucun_groupe': ('{utilisateur} : aucun groupe ne donne de rôle sur kassette.',
+                           '{utilisateur}: no group grants a role on kassette.'),
+    'acces.oidc_inactif': ('Connexion Keycloak désactivée.', 'Keycloak sign-in is disabled.'),
+    'acces.oidc_incomplet': ('Keycloak : renseigner l\'issuer.', 'Keycloak: enter the issuer.'),
+    'acces.oidc_erreur': ('Keycloak : {raison}', 'Keycloak: {reason}'),
+    'acces.ad_incomplet': ('Active Directory : renseigner les serveurs et la base de recherche.',
+                           'Active Directory: enter the servers and the search base.'),
+    'acces.ad_erreur': ('Active Directory : {raison}', 'Active Directory: {reason}'),
+    'alertes.incomplet': ('Alertes : renseigner le serveur d\'envoi et au moins un destinataire.',
+                          'Alerts: enter the sending server and at least one recipient.'),
+    'alertes.envoi': ('Envoi de l\'e-mail impossible : {raison}', 'Cannot send the e-mail: {reason}'),
+    'alertes.oauth_absent': ('OAuth 2.0 : enregistrer le serveur Microsoft (client, locataire) puis autoriser le compte.',
+                             'OAuth 2.0: save the Microsoft server (client, tenant), then authorise the account.'),
+    'maj.source': ('Source des mises à jour injoignable : {raison}', 'Update source unreachable: {reason}'),
+    'maj.url': ('Renseigner l\'URL de la source.', 'Enter the URL of the source.'),
+    'maj.aucune': ('Aucune mise à jour disponible.', 'No update available.'),
+    'maj.empreinte': ('Empreinte SHA-256 du paquet absente ou fausse : installation refusée.',
+                      'SHA-256 checksum of the package missing or wrong: installation refused.'),
+    'maj.fichier': ('Fichier attendu : kassette_<version>_all.deb.', 'Expected file: kassette_<version>_all.deb.'),
+}
+
+
+def text(key: str, lang: str = 'fr', **params) -> str:
+    """Texte d'un message commun dans la langue demandée ({raison} et {reason} désignent le même paramètre)."""
+    fr, en = MSG[key]
+    s = en if lang == 'en' else fr
+    p = dict(params)
+    if 'raison' in p:
+        p.setdefault('reason', p['raison'])
+    if 'reason' in p:
+        p.setdefault('raison', p['reason'])
+    return s.format(**p)
+
+
+def bilingue(key: str, **params) -> str:
+    """« français / anglais » (console, journaux)."""
+    return f"{text(key, 'fr', **params)} / {text(key, 'en', **params)}"
+
+
 FR: list[tuple[str, str]] = [
-    # authentification, installation
-    (r'too many failed attempts, retry in a few minutes', 'trop d\'échecs, réessayez dans quelques minutes'),
-    (r'invalid username, password or code', 'identifiant, mot de passe ou code incorrect'),
-    (r'authentication required', 'connexion requise'),
-    (r'a valid TOTP code is required for this action', 'un code TOTP valide est demandé pour cette action'),
-    (r'already configured', 'déjà configurée'),
-    (r'invalid setup code \(shown on the appliance console\)', 'code d\'installation incorrect (affiché sur la console de l\'appliance)'),
-    (r'invalid username or password', 'identifiant ou mot de passe incorrect'),
-    (r'no setup in progress', 'aucune installation en cours'),
-    (r'invalid TOTP code', 'code TOTP incorrect'),
+    # authentification, installation : messages communs (MSG ci-dessus)
     (r'password: 12 characters at least', 'mot de passe : 12 caractères au moins'),
+    # administration (accès, système, journaux, mises à jour)
+    (r'rsyslog is not installed', 'rsyslog n\'est pas installé'),
+    (r'no remote syslog server configured', 'aucun serveur syslog distant réglé'),
+    (r'maintenance account not found', 'compte de maintenance introuvable'),
+    (r'PEM certificate and private key expected', 'certificat et clé privée PEM attendus'),
+    (r'the private key does not match the certificate', 'la clé privée ne correspond pas au certificat'),
+    (r'invalid package name', 'nom de paquet invalide'),
+    (r'invalid package version', 'version de paquet invalide'),
+    (r'package not found', 'paquet introuvable'),
+    (r'not a kassette package', 'ce n\'est pas un paquet kassette'),
+    (r'invalid host', 'hôte invalide'),
+    (r'token not found', 'jeton introuvable'),
+    (r'invalid group: (.+)', 'groupe invalide : {0}'),
+    (r'invalid LDAPS server: (.+)', 'serveur LDAPS invalide : {0}'),
+    (r'invalid SSH public key', 'clé publique SSH invalide'),
+    (r'invalid e-mail address: (.+)', 'adresse e-mail invalide : {0}'),
     # bibliothèques et cartouches
     (r'library not found', 'bibliothèque introuvable'),
     (r'license file not found', 'fichier de licence introuvable'),
@@ -61,6 +145,7 @@ FR: list[tuple[str, str]] = [
     (r'changer not found on the local loopback \(library stopped\?\)', 'changeur absent du bouclage local (bibliothèque arrêtée ?)'),
     # système, réseau
     (r'invalid NTP server: (.+)', 'serveur NTP invalide : {0}'),
+    (r'invalid search domain: (.+)', 'domaine de recherche invalide : {0}'),
     (r'address required in static mode', 'adresse requise en mode fixe'),
     (r'IPv4 address with prefix expected \(e\.g\. 192\.0\.2\.10/24\)', 'adresse IPv4 avec préfixe attendue (ex. 192.0.2.10/24)'),
     (r'the gateway must be in the network of the address', 'la passerelle doit être dans le réseau de l\'adresse'),
@@ -137,6 +222,8 @@ def lang_of(headers) -> str:
 
 
 def localize(detail, lang: str):
+    if isinstance(detail, dict) and detail.get('key') in MSG:   # message commun : texte de la langue + clé
+        return text(detail['key'], lang, **(detail.get('params') or {}))
     if lang != 'fr':
         return detail
     if isinstance(detail, str):

@@ -15,8 +15,9 @@ printf 'PasswordAuthentication no\nKbdInteractiveAuthentication no\nPermitRootLo
 if [ -s "$D/authorized_keys" ]; then
   install -d -m 0700 -o kassette-ops -g kassette-ops /home/kassette-ops/.ssh
   install -m 0600 -o kassette-ops -g kassette-ops "$D/authorized_keys" /home/kassette-ops/.ssh/authorized_keys
-  # accès par clé : sudo sans mot de passe pour le compte console (VM de développement et de test)
-  printf 'kassette-ops ALL=(ALL) NOPASSWD:ALL\n' > /etc/sudoers.d/kassette-ops; chmod 0440 /etc/sudoers.d/kassette-ops
+  # accès par clé : sudo sans mot de passe pour le compte console (VM de développement, de test et de construction) ;
+  # fichier distinct de /etc/sudoers.d/kassette-ops (paquet : kassette-ctl seulement), retiré par « kassette-ctl seal »
+  printf 'kassette-ops ALL=(ALL) NOPASSWD:ALL\n' > /etc/sudoers.d/kassette-ops-build; chmod 0440 /etc/sudoers.d/kassette-ops-build
 fi
 
 sed -i 's|^deb cdrom:|# deb cdrom:|' /etc/apt/sources.list

@@ -5,12 +5,12 @@ Maintainer: Gregory Roche <114733630+gregoryrochevirt@users.noreply.github.com>
 Section: admin
 Priority: optional
 Depends: python3 (>= 3.13), python3-fastapi, python3-uvicorn, python3-pydantic (>= 2), python3-yaml, python3-cryptography,
- python3-qrcode, mhvtl (>= 1.8.0), mhvtl-tcmu (>= 1.8.0), nftables, mtx, mt-st, sg3-utils, lsscsi, openssl, chrony,
- ifupdown, iproute2, systemd, openssh-server
+ python3-qrcode, python3-ldap3, python3-jwt, rsyslog, rsyslog-gnutls, mhvtl (>= 1.8.0), mhvtl-tcmu (>= 1.8.0), nftables, mtx, mt-st, sg3-utils, lsscsi, openssl, chrony,
+ ifupdown, iproute2, systemd, openssh-server, sudo
 Recommends: open-vm-tools, targetcli-fb
 Conflicts: unattended-upgrades
 Description: kassette - virtual LTO tape library appliance
  Emulated tape libraries (IBM TS3500 or generic changer, IBM LTO-5 to LTO-10 drives) and cartridges with
  barcodes, served by mhVTL through LIO/TCMU and exported over iSCSI with CHAP. Administered from an HTTPS web
- interface (local administrator with TOTP, English / French): robot view, import/export station, command log,
+ interface (local administrator, optional TOTP, English / French): robot view, import/export station, command log,
  single configuration file. Root engine behind a local Unix socket, unprivileged web API.

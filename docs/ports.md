@@ -6,14 +6,18 @@ Document généré par `tools/docs/ports.py` depuis `kassette/ports.py` (source 
 |---|---|---|---|---|---|---|---|---|
 | Navigateur de l'administrateur | appliance kassette | 443 | TCP | entrant | Interface web et API REST (HTTPS, TLS 1.2+) | oui | oui | /etc/kassette/api.env : KASSETTE_PORT, KASSETTE_LISTEN (puis ouvrir le nouveau port dans le pare-feu) |
 | Serveur de sauvegarde (initiateur iSCSI) | appliance kassette | 3260 | TCP | entrant | Cible iSCSI (changeur et lecteurs) ; authentification CHAP par initiateur, données non chiffrées | oui | non | Interface web, Système > iSCSI : portails (adresse:port) et réseaux autorisés |
-| Poste de l'administrateur | appliance kassette | 22 | TCP | entrant | SSH (maintenance ; aucun compte n'est ouvert dans l'OVA) | facultatif | oui | /etc/ssh/sshd_config (Port), puis le pare-feu |
+| Poste de l'administrateur | appliance kassette | 22 | TCP | entrant | SSH (compte de maintenance kassette-ops, clés seulement : Administration > Accès & sécurité) | facultatif | oui | /etc/ssh/sshd_config (Port), puis le pare-feu |
 | appliance kassette | Serveur DNS | 53 | UDP+TCP | sortant | Résolution de noms (noms des serveurs NTP) | facultatif | non | Interface web, Système > réseau : DNS (mode fixe), ou DHCP |
 | appliance kassette | Serveur NTP | 123 | UDP | sortant | Synchronisation de l'heure (chrony ; par défaut 2.debian.pool.ntp.org) — les codes TOTP exigent l'heure juste | facultatif | non | Interface web, Système : serveurs NTP |
 | appliance kassette | Serveur DHCP | 68 → 67 | UDP | sortant | Adresse IPv4 par DHCP (défaut de l'OVA ; client 68, serveur 67) | facultatif | non | Interface web, Système > réseau : mode fixe |
 | appliance kassette | Serveur DHCPv6 | 546 → 547 | UDP | sortant | Adresse IPv6 par DHCPv6, si le réseau l'offre | facultatif | non | Interface web, Système > réseau : mode fixe |
+| appliance kassette | Keycloak, source des mises à jour (GitHub, GitLab, serveur HTTP), plateforme d'identité Microsoft | 443 | TCP | sortant | Connexion Keycloak (OIDC), vérification et téléchargement des mises à jour (sur demande), jetons OAuth 2.0 des alertes | facultatif | oui | Interface web, Administration > Accès & sécurité / Mises à jour / Alertes |
+| appliance kassette | Contrôleurs de domaine Active Directory | 636 | TCP | sortant | Connexion Active Directory (LDAPS) | facultatif | oui | Interface web, Administration > Accès & sécurité > Active Directory (serveurs ldaps://hôte:port) |
+| appliance kassette | Serveur d'envoi (relais, Gmail, Microsoft 365) | 25 / 465 / 587 | TCP | sortant | Alertes par e-mail et rapport programmé (STARTTLS ou TLS ; 25 sans chiffrement seulement vers un relais) | facultatif | oui | Interface web, Administration > Alertes |
+| appliance kassette | Serveur syslog | 514 / 6514 | UDP+TCP | sortant | Envoi des journaux (RFC 5424) : 514 UDP ou TCP, 6514 TCP avec TLS | facultatif | non | Interface web, Administration > Journaux |
 
 - ICMP et ICMPv6 (ping, MTU du chemin) sont acceptés.
-- Aucune connexion sortante pour des mises à jour : les mises à jour APT automatiques sont désactivées ; une nouvelle version = un nouveau paquet ou une nouvelle OVA.
+- Les mises à jour ne sont vérifiées que sur demande (Administration > Mises à jour) ; les mises à jour APT automatiques sont désactivées.
 - Locaux seulement, injoignables depuis le réseau : kassette-agent (socket Unix /run/kassette/agent.sock), port de contrôle de chronyd 323/UDP sur 127.0.0.1 et ::1.
 - Tout le reste est refusé par le pare-feu nftables de l'appliance (politique drop).
 

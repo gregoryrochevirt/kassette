@@ -1,0 +1,3 @@
+# kassette : compte console kassette-ops (procédure de secours, docs/guide.md § 7).
+# Seule commande permise : kassette-ctl (reset-admin, enroll-code, version, status), mot de passe du compte demandé.
+kassette-ops ALL=(root) /usr/sbin/kassette-ctl

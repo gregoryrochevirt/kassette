@@ -1,11 +1,132 @@
 {
  "$defs": {
+  "Access": {
+   "additionalProperties": false,
+   "properties": {
+    "oidc": {
+     "$ref": "#/$defs/Oidc"
+    },
+    "ad": {
+     "$ref": "#/$defs/Ad"
+    },
+    "accounts": {
+     "items": {
+      "$ref": "#/$defs/Account"
+     },
+     "maxItems": 32,
+     "title": "Accounts",
+     "type": "array"
+    },
+    "ssh_keys": {
+     "items": {
+      "type": "string"
+     },
+     "maxItems": 32,
+     "title": "Ssh Keys",
+     "type": "array"
+    }
+   },
+   "title": "Access",
+   "type": "object"
+  },
+  "Account": {
+   "additionalProperties": false,
+   "description": "Compte local supplémentaire (le compte principal est « admin »). TOTP : secret dans Secrets.accounts_totp.",
+   "properties": {
+    "username": {
+     "pattern": "^[a-z][a-z0-9_-]{2,31}$",
+     "title": "Username",
+     "type": "string"
+    },
+    "role": {
+     "default": "reader",
+     "enum": [
+      "reader",
+      "operator",
+      "admin"
+     ],
+     "title": "Role",
+     "type": "string"
+    },
+    "password_hash": {
+     "anyOf": [
+      {
+       "pattern": "^scrypt\\$15\\$8\\$1\\$[A-Za-z0-9+/]{22}==\\$[A-Za-z0-9+/]{43}=$",
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Password Hash"
+    },
+    "totp": {
+     "default": false,
+     "title": "Totp",
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "username"
+   ],
+   "title": "Account",
+   "type": "object"
+  },
+  "Ad": {
+   "additionalProperties": false,
+   "description": "Active Directory en LDAPS : compte de liaison (mot de passe dans Secrets.ad_password), groupes imbriqués.",
+   "properties": {
+    "enabled": {
+     "default": false,
+     "title": "Enabled",
+     "type": "boolean"
+    },
+    "servers": {
+     "items": {
+      "type": "string"
+     },
+     "maxItems": 8,
+     "title": "Servers",
+     "type": "array"
+    },
+    "base_dn": {
+     "default": "",
+     "maxLength": 500,
+     "title": "Base Dn",
+     "type": "string"
+    },
+    "bind_dn": {
+     "default": "",
+     "maxLength": 500,
+     "title": "Bind Dn",
+     "type": "string"
+    },
+    "user_attribute": {
+     "default": "sAMAccountName",
+     "pattern": "^[A-Za-z][A-Za-z0-9-]{0,63}$",
+     "title": "User Attribute",
+     "type": "string"
+    },
+    "ca_pem": {
+     "default": "",
+     "maxLength": 20000,
+     "title": "Ca Pem",
+     "type": "string"
+    },
+    "groups": {
+     "$ref": "#/$defs/GroupRoles"
+    }
+   },
+   "title": "Ad",
+   "type": "object"
+  },
   "Admin": {
    "additionalProperties": false,
    "properties": {
     "username": {
      "default": "kassette-admin",
-     "pattern": "^[a-z][a-z0-9._-]{0,31}$",
+     "pattern": "^[a-z][a-z0-9_-]{2,31}$",
      "title": "Username",
      "type": "string"
     },
@@ -21,9 +142,54 @@
      ],
      "default": null,
      "title": "Password Hash"
+    },
+    "totp": {
+     "default": true,
+     "title": "Totp",
+     "type": "boolean"
     }
    },
    "title": "Admin",
+   "type": "object"
+  },
+  "Alerts": {
+   "additionalProperties": false,
+   "properties": {
+    "enabled": {
+     "default": false,
+     "title": "Enabled",
+     "type": "boolean"
+    },
+    "smtp": {
+     "$ref": "#/$defs/Smtp"
+    },
+    "recipients": {
+     "items": {
+      "type": "string"
+     },
+     "maxItems": 16,
+     "title": "Recipients",
+     "type": "array"
+    },
+    "report": {
+     "default": "off",
+     "enum": [
+      "off",
+      "daily",
+      "weekly"
+     ],
+     "title": "Report",
+     "type": "string"
+    },
+    "report_hour": {
+     "default": 7,
+     "maximum": 23,
+     "minimum": 0,
+     "title": "Report Hour",
+     "type": "integer"
+    }
+   },
+   "title": "Alerts",
    "type": "object"
   },
   "Cartridge": {
@@ -92,6 +258,37 @@
     "ct"
    ],
    "title": "EncryptedSecrets",
+   "type": "object"
+  },
+  "GroupRoles": {
+   "additionalProperties": false,
+   "properties": {
+    "admin": {
+     "items": {
+      "type": "string"
+     },
+     "maxItems": 32,
+     "title": "Admin",
+     "type": "array"
+    },
+    "operator": {
+     "items": {
+      "type": "string"
+     },
+     "maxItems": 32,
+     "title": "Operator",
+     "type": "array"
+    },
+    "reader": {
+     "items": {
+      "type": "string"
+     },
+     "maxItems": 32,
+     "title": "Reader",
+     "type": "array"
+    }
+   },
+   "title": "GroupRoles",
    "type": "object"
   },
   "Initiator": {
@@ -382,9 +579,196 @@
      "maxItems": 4,
      "title": "Dns",
      "type": "array"
+    },
+    "search": {
+     "items": {
+      "type": "string"
+     },
+     "maxItems": 6,
+     "title": "Search",
+     "type": "array"
     }
    },
    "title": "Network",
+   "type": "object"
+  },
+  "Oidc": {
+   "additionalProperties": false,
+   "description": "Keycloak (OIDC) : flux « authorization code » + PKCE ; secret du client dans Secrets.oidc_secret.",
+   "properties": {
+    "enabled": {
+     "default": false,
+     "title": "Enabled",
+     "type": "boolean"
+    },
+    "issuer": {
+     "default": "",
+     "maxLength": 500,
+     "pattern": "^(https://\\S+)?$",
+     "title": "Issuer",
+     "type": "string"
+    },
+    "client_id": {
+     "default": "kassette",
+     "pattern": "^[A-Za-z0-9._:-]{1,200}$",
+     "title": "Client Id",
+     "type": "string"
+    },
+    "scopes": {
+     "default": "openid profile email",
+     "pattern": "^[A-Za-z0-9._: -]{1,300}$",
+     "title": "Scopes",
+     "type": "string"
+    },
+    "groups_claim": {
+     "default": "groups",
+     "pattern": "^[A-Za-z0-9._:-]{1,100}$",
+     "title": "Groups Claim",
+     "type": "string"
+    },
+    "username_claim": {
+     "default": "preferred_username",
+     "pattern": "^[A-Za-z0-9._:-]{1,100}$",
+     "title": "Username Claim",
+     "type": "string"
+    },
+    "groups": {
+     "$ref": "#/$defs/GroupRoles"
+    }
+   },
+   "title": "Oidc",
+   "type": "object"
+  },
+  "Smtp": {
+   "additionalProperties": false,
+   "properties": {
+    "provider": {
+     "default": "relay",
+     "enum": [
+      "relay",
+      "gmail",
+      "m365",
+      "outlook"
+     ],
+     "title": "Provider",
+     "type": "string"
+    },
+    "host": {
+     "default": "",
+     "pattern": "^[A-Za-z0-9.-]{0,253}$",
+     "title": "Host",
+     "type": "string"
+    },
+    "port": {
+     "default": 587,
+     "maximum": 65535,
+     "minimum": 1,
+     "title": "Port",
+     "type": "integer"
+    },
+    "security": {
+     "default": "starttls",
+     "enum": [
+      "none",
+      "starttls",
+      "tls"
+     ],
+     "title": "Security",
+     "type": "string"
+    },
+    "auth": {
+     "default": "none",
+     "enum": [
+      "none",
+      "password",
+      "xoauth2"
+     ],
+     "title": "Auth",
+     "type": "string"
+    },
+    "username": {
+     "default": "",
+     "maxLength": 320,
+     "title": "Username",
+     "type": "string"
+    },
+    "sender": {
+     "default": "",
+     "maxLength": 320,
+     "title": "Sender",
+     "type": "string"
+    },
+    "oauth_tenant": {
+     "default": "common",
+     "pattern": "^[A-Za-z0-9.-]{1,100}$",
+     "title": "Oauth Tenant",
+     "type": "string"
+    },
+    "oauth_client_id": {
+     "default": "",
+     "pattern": "^[A-Za-z0-9-]{0,64}$",
+     "title": "Oauth Client Id",
+     "type": "string"
+    }
+   },
+   "title": "Smtp",
+   "type": "object"
+  },
+  "Syslog": {
+   "additionalProperties": false,
+   "description": "Envoi des journaux à un serveur syslog distant (rsyslog, RFC 5424).",
+   "properties": {
+    "enabled": {
+     "default": false,
+     "title": "Enabled",
+     "type": "boolean"
+    },
+    "host": {
+     "default": "",
+     "pattern": "^[A-Za-z0-9.:-]{0,253}$",
+     "title": "Host",
+     "type": "string"
+    },
+    "port": {
+     "default": 514,
+     "maximum": 65535,
+     "minimum": 1,
+     "title": "Port",
+     "type": "integer"
+    },
+    "protocol": {
+     "default": "udp",
+     "enum": [
+      "udp",
+      "tcp",
+      "tls"
+     ],
+     "title": "Protocol",
+     "type": "string"
+    },
+    "severity": {
+     "default": "info",
+     "enum": [
+      "emerg",
+      "alert",
+      "crit",
+      "err",
+      "warning",
+      "notice",
+      "info",
+      "debug"
+     ],
+     "title": "Severity",
+     "type": "string"
+    },
+    "ca_pem": {
+     "default": "",
+     "maxLength": 20000,
+     "title": "Ca Pem",
+     "type": "string"
+    }
+   },
+   "title": "Syslog",
    "type": "object"
   },
   "System": {
@@ -412,6 +796,31 @@
     }
    },
    "title": "System",
+   "type": "object"
+  },
+  "Updates": {
+   "additionalProperties": false,
+   "properties": {
+    "source": {
+     "default": "github",
+     "enum": [
+      "github",
+      "gitlab",
+      "http",
+      "file"
+     ],
+     "title": "Source",
+     "type": "string"
+    },
+    "url": {
+     "default": "",
+     "maxLength": 500,
+     "pattern": "^(https?://\\S+)?$",
+     "title": "Url",
+     "type": "string"
+    }
+   },
+   "title": "Updates",
    "type": "object"
   }
  },
@@ -443,6 +852,18 @@
   },
   "iscsi": {
    "$ref": "#/$defs/Iscsi"
+  },
+  "access": {
+   "$ref": "#/$defs/Access"
+  },
+  "alerts": {
+   "$ref": "#/$defs/Alerts"
+  },
+  "syslog": {
+   "$ref": "#/$defs/Syslog"
+  },
+  "updates": {
+   "$ref": "#/$defs/Updates"
   },
   "libraries": {
    "items": {

@@ -455,9 +455,27 @@ def power(action: str) -> str:
     return action
 
 
+def issue_refresh() -> bool:
+    """Bannière de la console réécrite (après la création du compte admin par l'interface : code d'enrôlement retiré)."""
+    from .. import cli
+    cli.issue()
+    return True
+
+
+def _admin(name):
+    def f(**kw):
+        from . import admin
+        return getattr(admin, name)(**kw)
+    f.__name__ = name
+    return f
+
+
 OPS = {
+    'issue_refresh': issue_refresh,
+    **{n: _admin(n) for n in ('syslog_apply', 'syslog_test', 'ssh_keys_apply', 'ssh_keys_list', 'tls_import',
+                              'tls_selfsigned', 'update_install')},
     'status': status, 'apply': apply, 'media_list': media_list, 'library_contents_live': library_contents_live,
     'map': map_op, 'media_delete': media_delete, 'library_purge': library_purge, 'journal': journal,
     'system_apply': system_apply, 'system_info': system_info, 'power': power, 'fabrics_status': fabrics_status,
 }
-READ_ONLY = {'status', 'media_list', 'library_contents_live', 'journal', 'system_info', 'fabrics_status'}
+READ_ONLY = {'ssh_keys_list', 'status', 'media_list', 'library_contents_live', 'journal', 'system_info', 'fabrics_status'}

@@ -14,7 +14,8 @@ def test_i18n_check():
 
 
 def test_messages_fr():
-    assert messages.to_fr('invalid TOTP code') == 'code TOTP incorrect'
+    assert messages.to_fr('library not found') == 'bibliothèque introuvable'
+    assert messages.localize({'key': 'auth.refus', 'params': {}}, 'en') == 'Invalid user name, password or code.'
     assert messages.to_fr('barcodes already used: KAS001L9, KAS002L9') == \
         'codes-barres déjà utilisés : KAS001L9, KAS002L9'
     assert messages.to_fr('invalid change: duplicate barcode: KAS001L9') == \
