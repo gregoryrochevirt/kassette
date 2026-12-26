@@ -58,8 +58,8 @@ Keycloak, Active Directory, API tokens, updates, alerts, syslog).
 - **Enable two-factor authentication** screen: server-side SVG QR code (python3-qrcode, `border=2`, required), secret
   in groups of 4 with its help text, collapsed `otpauth://` URI.
 - **My account** (user menu): change the password, enable two-factor authentication (password, QR code, code),
-  disable it (valid code required). An OVF password triggers an offer to change it at the first sign-in (not
-  blocking).
+  disable it (valid code required). An OVF password triggers an offer to change it at the end of the first start
+  wizard, after **Done** (not blocking).
 - Console account `kassette-ops`: takes the `kassette.admin_password` value on first boot; `sudo` limited to
   `/usr/sbin/kassette-ctl` (`/etc/sudoers.d/kassette-ops`, shipped by the package); removed from the `sudo` group and
   left without password when sealing the OVA.
