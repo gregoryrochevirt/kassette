@@ -462,6 +462,14 @@ def issue_refresh() -> bool:
     return True
 
 
+def _appbackup(name):
+    def f(**kw):
+        from . import appbackup
+        return getattr(appbackup, name)(**kw)
+    f.__name__ = name
+    return f
+
+
 def _admin(name):
     def f(**kw):
         from . import admin
@@ -474,6 +482,7 @@ OPS = {
     'issue_refresh': issue_refresh,
     **{n: _admin(n) for n in ('syslog_apply', 'syslog_test', 'ssh_keys_apply', 'ssh_keys_list', 'tls_import',
                               'tls_selfsigned', 'update_install')},
+    **{n: _appbackup(n) for n in ('appbackup_export', 'appbackup_restore', 'appbackup_restart_api')},
     'status': status, 'apply': apply, 'media_list': media_list, 'library_contents_live': library_contents_live,
     'map': map_op, 'media_delete': media_delete, 'library_purge': library_purge, 'journal': journal,
     'system_apply': system_apply, 'system_info': system_info, 'power': power, 'fabrics_status': fabrics_status,

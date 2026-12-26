@@ -5,6 +5,58 @@ All notable changes to kassette are listed here. Format: [Keep a Changelog](http
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-26
+
+Application backup, following the backup standard shared by the applications of the project. The backup file is
+not the configuration file: the configuration describes an installation, the backup puts the appliance back exactly
+in its state.
+
+### Added
+- **Application backup** (`.kbak`): complete configuration with the real cartridge positions, barcodes, serial
+  numbers, import/export station, iSCSI targets (IQN, ACL, CHAP secrets), mhVTL files, accounts, TOTP secrets, API
+  tokens, session key, HTTPS certificate and key, audit log, alert / update / backup state, scheduled backup settings.
+  Cartridge data left out by default, option **Include the cartridge data**. Shared format: readable header, tar +
+  zstd, AES-256-GCM, scrypt key from a passphrase, manifest with SHA-256 of every item (module
+  `kassette/appbackup.py`, identical in kbmc and kigrate).
+- **Administration > Application backup** page (English / French, light / dark): status, back up now, scheduled
+  backup (daily 02:00 by default or weekly, retention 14 files by default) to SMB 2/3, NFS v3 (libnfs, no mount) or
+  SFTP, **Test the destination**, local files (download, restore, delete), files on the destination, restore of an
+  uploaded file. Last success and failure on the dashboard; failure in the audit log, syslog and alerts (e-mail).
+- **Restore**: application, version, passphrase and integrity checked, preview, TOTP code or password asked, current
+  state backed up automatically first, mhVTL services stopped, state put back, cartridges recreated (blank with the
+  same barcodes, or with their data), libraries and iSCSI export restarted. Network address of the backup taken only
+  on request.
+- **First start wizard**: **Restore a backup** from the first screen (enrolment code or OVF account, file from the
+  computer or from a share); new **Scheduled backup** step (daily 02:00 proposed) before Done.
+- API `/api/v1/appbackup` (`settings`, `test`, `destination`, `run`, `files/<name>`, `upload`, `preview`, `restore`)
+  and `/api/v1/setup/restore/…`; every action in the audit log.
+- Ports page: outbound flows of the backup destinations (445/TCP, 111/TCP + mountd + 2049/TCP, 22/TCP).
+- Package dependencies: `smbclient`, `libnfs14`, `sshpass`, `openssh-client`, `python3-zstandard`, `zstd`.
+
+## [0.2.1] - 2026-12-26
+
+Ports page aligned on the section shared by all the applications of the project: the diagram carries the
+information, the table only what a firewall administrator needs.
+
+### Changed
+- **Ports** page (interface, `docs/ports.md`, `docs/ports.en.md`, standalone `docs/ports.html`): diagrams in the style
+  of a network topology view, one tab per way of deploying (single network; firewall in front of administration, iSCSI
+  staying in the backup zone; optional external services), each flow an arrow labelled `443/TCP` starting from the
+  side that opens the connection (TCP solid, UDP dashed, dashed badge: optional), product logos (Veeam, Keycloak,
+  GitHub; Simple Icons, CC0) and pictograms; light and dark themes, English and French.
+- Flow table reduced to three columns, Source → Destination | Port | Protocol, with an "optional" badge, a short note
+  only where needed and a **Copy** button. Every flow keeps its port and protocol.
+- Single source `tools/docs/ports_data.py`, rendered by the shared component (`tools/docs/ports_schema.py`,
+  `ports-view.js`) into the docs and into `static/ports-data.js` + `static/ports.css` (separate style sheet, the
+  interface keeps its `style-src 'self'` policy).
+- **About** page: trademark notice for the names and logos shown.
+
+### Removed
+- Ready-to-copy firewall commands (appliance nftables, nftables between zones, Windows firewall rule) from the Ports
+  page and the docs: the shipped appliance firewall is unchanged (`packaging/debian/kassette.nft`).
+- `kassette/ports.py`, `tools/docs/ports.py`, `docs/kassette-ports.html`, `docs/schemas/ports-*.svg`,
+  `static/ports-schemas.js` and the `/api/ports` route (the page reads the static data).
+
 ## [0.2.0] - 2026-12-26
 
 Administrator access aligned on the rule shared by the appliances of the project (kstore 1.7.4 is the reference),

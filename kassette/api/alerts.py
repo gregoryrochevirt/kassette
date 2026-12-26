@@ -56,6 +56,10 @@ def problems() -> list[dict]:
                         'fr': f'Espace des cartouches : {free:.0%} libre', 'en': f'Cartridge storage: {free:.0%} free'})
     except OSError:
         pass
+    from . import appbackup_svc
+    pb = appbackup_svc.problem()
+    if pb:
+        out.append(pb)
     if not store.audit_verify():
         out.append({'id': 'audit', 'level': 'error', 'fr': "Chaîne du journal d'audit rompue",
                     'en': 'Audit log chain broken'})

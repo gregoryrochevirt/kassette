@@ -34,6 +34,12 @@ mhVTL s'applique à mhVTL seul, l'AGPL de kassette à kassette seul. Sources : F
    kassette ; toute version modifiée mise à disposition par le réseau doit offrir son propre source.
 4. Mention dans l'interface (À propos) et dans le README des deux licences et de la séparation des programmes.
 
+## Logos de la page Ports
+
+Les schémas de la page Ports reprennent des logos de produits tiers (Veeam, Keycloak, GitHub) tirés de Simple Icons
+(collection CC0-1.0). Les noms et logos cités sont des marques de leurs propriétaires respectifs, utilisés pour
+désigner les produits ; la mention figure dans la page Ports et dans « À propos ».
+
 ## Conséquences pour les contributions
 
 - Une modification de mhVTL (nouveau profil, correctif) se fait **dans mhVTL**, sous GPL-2.0, et se propose en amont ;

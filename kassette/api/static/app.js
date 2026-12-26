@@ -111,7 +111,7 @@
       ['#/journal', 'journal', 'terminal', 'reader']]],
     ['administration', [['#/access', 'nav_access', 'shield-check', 'admin'], ['#/settings', 'nav_settings', 'settings', 'admin'],
       ['#/system', 'system', 'server-cog', 'reader'], ['#/updates', 'nav_updates', 'circle-arrow-up', 'reader'],
-      ['#/config', 'configuration', 'archive', 'admin'], ['#/alerts', 'nav_alerts', 'bell', 'admin'],
+      ['#/config', 'configuration', 'archive', 'admin'], ['#/appbackup', 'nav_appbackup', 'hard-drive-download', 'admin'], ['#/alerts', 'nav_alerts', 'bell', 'admin'],
       ['#/logs', 'nav_logs', 'file-text', 'admin'], ['#/audit', 'nav_audit', 'scroll-text', 'reader'],
       ['#/ports', 'ports', 'ethernet-port', 'reader']]]];
   function chrome() {
@@ -185,7 +185,7 @@
 
   // ------------------------------------------------------------------ connexion et assistant « Premier démarrage »
   // (règle commune : code d'enrôlement de la console, double authentification facultative, QR code ; frise d'étapes)
-  const STEP_LABEL = {code: 'step_code', account: 'step_account', totp: 'step_totp', machine: 'step_machine', access: 'step_access', done: 'step_done'};
+  const STEP_LABEL = {code: 'step_code', account: 'step_account', totp: 'step_totp', machine: 'step_machine', access: 'step_access', backup: 'step_backup', done: 'step_done', restore: 'step_restore'};
   function wizardCard(steps, cur, hostname, ...body) {
     const fr = h('ol', {class: 'steps'});
     steps.forEach((s, i) => fr.append(h('li', {class: s === cur ? 'on' : steps.indexOf(cur) > i ? 'done' : ''}, h('span', {class: 'n', text: String(i + 1)}), h('span', {text: t(STEP_LABEL[s])}))));
@@ -228,7 +228,9 @@
       field(t('username'), inp('username', s.mode === 'password' ? s.username : '', {autocomplete: 'username', required: true})),
       field(t('password'), inp('password', '', {type: 'password', autocomplete: 'current-password', required: true})),
       code,
-      h('div', {class: 'actions'}, h('button', {class: 'btn', type: 'submit'}, s.mode === 'password' ? t('continue') : t('sign_in'))));
+      h('div', {class: 'actions'}, s.mode === 'password' ? h('button', {class: 'btn secondary', type: 'button', onclick: () => wizRestore(s, form(f))}, t('ab_wiz_restore')) : '',
+        h('button', {class: 'btn', type: 'submit'}, s.mode === 'password' ? t('continue') : t('sign_in'))),
+      s.mode === 'password' ? h('p', {class: 'muted small', text: t('ab_wiz_restore_offer')}) : '');
     f.onsubmit = async e => {
       e.preventDefault();
       const v = form(f);
@@ -249,11 +251,36 @@
     show(h('div', {class: 'center'}, loginCard(s.hostname, firstbootNote(s), f, hint, sso)));
   }
 
+  // « Restaurer une sauvegarde » dès le début de l'assistant : droit donné par le code d'enrôlement de la console ou par
+  // le compte reçu des propriétés OVF, puis fichier envoyé ou pris sur la destination, phrase de passe, aperçu
+  function wizRestore(s, prev) {
+    prev = prev || {};
+    const back = h('button', {class: 'btn secondary', type: 'button', onclick: () => route()}, t('back'));
+    const authF = s.mode === 'code'
+      ? field(t('setup_code'), inp('code', prev.code || '', {required: true, autocomplete: 'off', placeholder: 'XXXX-XXXX-XXXX-XXXX', class: 'mono'}))
+      : h('div', {}, field(t('username'), inp('username', prev.username || s.username, {required: true, autocomplete: 'username'})),
+        field(t('password'), inp('password', prev.password || '', {type: 'password', required: true, autocomplete: 'current-password'})));
+    const f = h('form', {}, h('h1', {text: t('ab_wiz_restore')}), h('p', {class: 'muted', text: t('ab_wiz_restore_help')}), authF,
+      h('div', {class: 'actions'}, back, h('button', {class: 'btn', type: 'submit'}, t('continue'))));
+    const steps = ['restore'];
+    f.onsubmit = async e => {
+      e.preventDefault();
+      try {
+        const sess = (await api('POST', '/api/v1/setup/restore/session', form(f))).session;
+        const panel = restorePanel({setup: true, session: () => sess, done: r => show(h('div', {class: 'center'}, wizardCard(steps, 'restore', s.hostname, h('h1', {text: t('ab_wiz_restore')}), restoredInfo(r))))});
+        show(h('div', {class: 'center'}, wizardCard(steps, 'restore', s.hostname, h('h1', {text: t('ab_wiz_restore')}), panel, h('div', {class: 'actions'}, back))));
+      } catch (x) { toast(x.message, true); }
+    };
+    show(h('div', {class: 'center'}, wizardCard(steps, 'restore', s.hostname, f)));
+  }
+
   // étape 1 : code d'enrôlement (console de la VM)
   function wizCode(s) {
     const f = h('form', {}, h('h1', {text: t('step_code')}), h('p', {class: 'muted', text: t('setup_code_help')}),
       field(t('setup_code'), inp('code', '', {required: true, autocomplete: 'off', placeholder: 'XXXX-XXXX-XXXX-XXXX', class: 'mono'})),
-      h('div', {class: 'actions'}, h('button', {class: 'btn', type: 'submit'}, t('continue'))));
+      h('div', {class: 'actions'}, h('button', {class: 'btn secondary', type: 'button', onclick: () => wizRestore(s, form(f))}, t('ab_wiz_restore')),
+        h('button', {class: 'btn', type: 'submit'}, t('continue'))),
+      h('p', {class: 'muted small', text: t('ab_wiz_restore_offer')}));
     f.onsubmit = async e => {
       e.preventDefault();
       try { const r = await api('POST', '/api/v1/setup/start', {code: form(f).code}); wizAccount(s, r.session); } catch (x) { toast(x.message, true); }
@@ -331,6 +358,7 @@
         field(t('timezone'), inp('timezone', sys.system.timezone, {required: true})),
         h('details', {}, h('summary', {text: t('ntp_servers')}), inp('ntp', sys.system.ntp.join(' '))),
         h('div', {class: 'actions'},
+          h('button', {class: 'btn secondary', type: 'button', onclick: () => wizardRest('restore')}, t('ab_wiz_restore')),
           h('button', {class: 'btn secondary', type: 'button', onclick: () => wizardRest('access')}, t('keep_values')),
           h('button', {class: 'btn', type: 'submit'}, t('save'))));
       f.onsubmit = async e => {
@@ -340,10 +368,22 @@
       };
       return show(h('div', {class: 'center'}, wizardCard(steps, 'machine', s.hostname, f)));
     }
+    if (step === 'restore') {
+      const panel = restorePanel({setup: false, done: r => show(h('div', {class: 'center'}, wizardCard(['restore'], 'restore', s.hostname, h('h1', {text: t('ab_wiz_restore')}), restoredInfo(r))))});
+      return show(h('div', {class: 'center'}, wizardCard(['restore'], 'restore', s.hostname, h('h1', {text: t('ab_wiz_restore')}),
+        h('p', {class: 'muted', text: t('ab_wiz_restore_help')}), panel,
+        h('div', {class: 'actions'}, h('button', {class: 'btn secondary', type: 'button', onclick: () => wizardRest('machine')}, t('back'))))));
+    }
+    if (step === 'backup') {
+      const cur = await api('GET', '/api/v1/appbackup/settings');
+      const f = scheduleForm(cur, true, () => wizardRest('done'));
+      return show(h('div', {class: 'center'}, wizardCard(steps, 'backup', s.hostname, h('h1', {text: t('step_backup')}),
+        h('p', {class: 'muted', text: t('ab_wiz_backup_help')}), f)));
+    }
     if (step === 'access') {
       const a = await api('GET', '/api/v1/access');
       const box = h('div', {});
-      const next = () => wizardRest('done');
+      const next = () => wizardRest(steps.includes('backup') ? 'backup' : 'done');
       box.append(h('h1', {text: t('step_access')}), h('p', {class: 'muted', text: t('step_access_help')}),
         oidcForm(a.oidc, false), adForm(a.ad, false),
         h('div', {class: 'actions'}, h('button', {class: 'btn secondary', type: 'button', onclick: next}, t('skip')), h('button', {class: 'btn', type: 'button', onclick: next}, t('continue'))));
@@ -468,6 +508,7 @@
       h('dt', {text: t('base_name')}), h('dd', {class: 'mono', text: st.base_name}),
       h('dt', {text: t('sessions')}), h('dd', {class: sessions ? 'ok' : 'muted', text: String(sessions)}),
       st.fabrics_error ? h('dt', {text: t('error')}) : '', st.fabrics_error ? h('dd', {class: 'danger', text: st.fabrics_error}) : '')));
+    if (st.appbackup && can('admin')) cards.append(h('div', {class: 'card'}, h('h2', {}, h('a', {href: '#/appbackup', text: t('nav_appbackup')})), abState(st.appbackup)));
     // schéma vivant
     const sc = h('div', {class: 'schema'});
     cards.append(h('div', {class: 'card wide'}, h('h2', {text: t('live_schema')}), sc));
@@ -857,6 +898,231 @@
     main.append(h('div', {class: 'cards'}, ex, im));
   }
 
+  // ------------------------------------------------------------------ Sauvegarde de l'application (.kbak)
+  // (norme commune des applis : fichier de sauvegarde ≠ fichier de configuration ; destinations SMB, NFS, SFTP)
+  const WEEKDAYS = ['day_0', 'day_1', 'day_2', 'day_3', 'day_4', 'day_5', 'day_6'];
+  async function upload(url, f) {
+    const r = await fetch(url, {method: 'POST', body: f, credentials: 'same-origin', headers: {'X-Kassette-Lang': K.lang()}});
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.key ? msgText(d.key, d.params, d.detail) : d.detail);
+    return d;
+  }
+  // champs d'une destination : type, hôte, partage (SMB) / export (NFS) / port (SFTP), dossier, compte, mot de passe
+  function destFields(d, passwordSet) {
+    d = d || {};
+    const typ = sel('type', [['smb', 'SMB 2/3'], ['nfs', 'NFS v3'], ['sftp', 'SFTP']], d.type || 'smb');
+    const fs = {
+      share: field(t('ab_share'), inp('partage', d.partage || '', {placeholder: 'backups'})),
+      export: field(t('ab_export'), inp('export', d.export || '', {placeholder: '/srv/backups', class: 'mono'})),
+      port: field(t('ab_port'), inp('port', d.port || 22, {type: 'number', min: 1, max: 65535})),
+      user: field(t('username'), inp('utilisateur', d.utilisateur || '', {autocomplete: 'off'})),
+      domain: field(t('ab_domain'), inp('domaine', d.domaine || '', {autocomplete: 'off'})),
+      pw: field(t('password'), inp('dest_password', '', {type: 'password', autocomplete: 'new-password', placeholder: passwordSet ? t('ab_unchanged') : ''})),
+    };
+    const box = h('div', {class: 'dest'},
+      h('div', {class: 'grid3'}, field(t('ab_dest_type'), typ), field(t('ab_host'), inp('hote', d.hote || '', {placeholder: 'nas.example.com', class: 'mono'})),
+        field(t('ab_folder'), inp('chemin', d.chemin || '', {placeholder: 'kassette', class: 'mono'}))),
+      h('div', {class: 'grid3'}, fs.share, fs.export, fs.port, fs.user, fs.domain, fs.pw),
+      passwordSet ? h('p', {class: 'muted small', text: t('secret_set')}) : '');
+    const sync = () => {
+      const v = typ.value;
+      fs.share.hidden = v !== 'smb'; fs.domain.hidden = v !== 'smb'; fs.export.hidden = v !== 'nfs'; fs.port.hidden = v !== 'sftp';
+      fs.user.hidden = v === 'nfs'; fs.pw.hidden = v === 'nfs';
+    };
+    typ.onchange = sync;
+    sync();
+    box.value = () => {
+      const v = form(box);
+      return {destination: {type: v.type, hote: v.hote.trim(), partage: v.partage, export: v.export, chemin: v.chemin, port: v.port || 22,
+        utilisateur: v.utilisateur, domaine: v.domaine}, password: v.dest_password};
+    };
+    return box;
+  }
+  function abState(s) {
+    const dl = h('dl', {class: 'kv'});
+    const add = (k, v, cls) => dl.append(h('dt', {text: t(k)}), h('dd', {class: cls || '', text: v}));
+    add('ab_schedule', s.enabled ? t('ab_enabled') : t('ab_disabled'), s.enabled ? 'ok' : 'muted');
+    if (s.next) add('ab_next', when(s.next));
+    if (s.destination) add('ab_destination', s.destination, 'mono');
+    add('ab_last_ok', s.last_ok ? when(s.last_ok.ts) + ' · ' + s.last_ok.file : t('never'), s.last_ok ? '' : 'muted');
+    if (s.last_error) add('ab_last_error', when(s.last_error.ts) + ' · ' + (K.lang() === 'fr' ? s.last_error.error_fr || s.last_error.error : s.last_error.error),
+      s.last && !s.last.ok ? 'danger' : 'muted');
+    if (s.running) add('ab_running', t('yes'), 'warn');
+    return dl;
+  }
+  // restauration : fichier envoyé, fichier local ou fichier de la destination, phrase de passe, aperçu, confirmation
+  // opts.setup : assistant (session d'enrôlement), sinon session administrateur (code TOTP ou mot de passe)
+  function restorePanel(opts) {
+    const base = opts.setup ? '/api/v1/setup/restore' : '/api/v1/appbackup';
+    const extra = () => (opts.setup ? {session: opts.session()} : {});
+    const src = sel('src', [['file', t('ab_src_file')], ['destination', t('ab_src_destination')]].concat(opts.local ? [['local', t('ab_src_local')]] : []), opts.name ? 'local' : 'file');
+    const file = h('input', {type: 'file', accept: '.kbak'});
+    const dest = destFields(opts.dest);
+    const remote = sel('name', [], '');
+    const listBtn = h('button', {class: 'btn secondary', type: 'button'}, t('ab_list_files'));
+    const destBox = h('div', {}, dest, h('div', {class: 'actions'}, listBtn), field(t('ab_file'), remote));
+    const fileBox = field(t('ab_file'), file);
+    const pass = field(t('ab_passphrase'), inp('passphrase', '', {type: 'password', autocomplete: 'off', required: true}));
+    const net = h('label', {class: 'check'}, h('input', {type: 'checkbox', name: 'network'}), t('ab_restore_network'));
+    const out = h('div', {});
+    const re = opts.setup ? '' : reauthField();
+    const go = h('button', {class: 'btn', type: 'button', disabled: true}, t('ab_restore'));
+    const box = h('div', {class: 'restore'}, field(t('ab_source'), src), fileBox, destBox, pass,
+      net, h('p', {class: 'muted small', text: t('ab_restore_network_help')}), out, re,
+      h('div', {class: 'actions'}, h('button', {class: 'btn secondary', type: 'button', onclick: () => doPreview()}, t('preview')), go));
+    const syncSrc = () => { fileBox.hidden = src.value !== 'file'; destBox.hidden = src.value !== 'destination'; go.disabled = true; };
+    src.onchange = syncSrc;
+    syncSrc();
+    listBtn.onclick = async () => {
+      try {
+        const dv = dest.value();
+        const r = opts.setup ? await api('POST', base + '/destination', Object.assign(extra(), {destination: dv.destination, destination_password: dv.password}))
+          : await api('POST', '/api/v1/appbackup/destination', {destination: dv.destination, password: dv.password});
+        remote.innerHTML = '';
+        r.files.slice().reverse().forEach(f => remote.append(h('option', {value: f.nom}, f.nom + ' · ' + bytes(f.taille))));
+        toast(t('ab_files_found', {n: r.files.length}));
+      } catch (x) { toast(x.message, true); }
+    };
+    let chosen = null;
+    async function source() {
+      if (src.value === 'local') return {source: 'local', name: opts.name};
+      if (src.value === 'file') {
+        if (!file.files[0]) throw new Error(t('ab_choose_file'));
+        if (!chosen || chosen.f !== file.files[0]) {
+          const url = base + '/upload?name=' + encodeURIComponent(file.files[0].name) + (opts.setup ? '&session=' + encodeURIComponent(opts.session()) : '');
+          chosen = {f: file.files[0], name: (await upload(url, file.files[0])).name};
+        }
+        return {source: 'local', name: chosen.name};
+      }
+      const dv = dest.value();
+      if (!remote.value) throw new Error(t('ab_choose_file'));
+      return {source: 'destination', name: remote.value, destination: dv.destination, destination_password: dv.password};
+    }
+    async function doPreview() {
+      try {
+        const body = Object.assign(extra(), await source(), {passphrase: form(pass).passphrase});
+        const p = await api('POST', base + '/preview', body);
+        const e = p.entete, x = p.extra || {};
+        out.innerHTML = '';
+        out.append(h('div', {class: 'okbox'}, h('dl', {class: 'kv'},
+          h('dt', {text: t('ab_file')}), h('dd', {class: 'mono', text: e.fichier}),
+          h('dt', {text: t('hostname')}), h('dd', {text: e.host}), h('dt', {text: t('version')}), h('dd', {text: e.version}),
+          h('dt', {text: t('date')}), h('dd', {text: new Date(e.created).toLocaleString(K.lang())}),
+          h('dt', {text: t('ab_elements')}), h('dd', {text: String(p.elements.length)}),
+          h('dt', {text: t('libraries')}), h('dd', {text: (x.libraries || []).map(l => l.name + ' (' + l.serial + ', ' + l.cartridges + ')').join(', ') || '—'}),
+          h('dt', {text: t('ab_cartridge_data')}), h('dd', {text: x.cartridges_data ? t('yes') : t('no')}))),
+          h('p', {class: 'warnbox', text: t('ab_restore_warning')}));
+        go.disabled = false;
+        go.onclick = async () => {
+          go.disabled = true;
+          try {
+            const r = await api('POST', base + '/' + (opts.setup ? 'apply' : 'restore'),
+              Object.assign(body, {network: form(net).network}, opts.setup ? {} : reauth(form(box))));
+            opts.done(r);
+          } catch (x) { go.disabled = false; toast(x.message, true); }
+        };
+      } catch (x) { go.disabled = true; toast(x.message, true); }
+    }
+    return box;
+  }
+  function restoredInfo(r) {
+    return h('div', {}, h('div', {class: 'okbox', text: t('ab_restored', {file: r.restored.file, host: r.restored.host, version: r.restored.version})}),
+      r.before ? h('p', {class: 'muted small', text: t('ab_before', {file: r.before.file})}) : '',
+      h('p', {class: 'muted', text: r.tls_changed ? t('ab_restored_tls') : t('ab_restored_signin')}),
+      h('div', {class: 'actions'}, h('button', {class: 'btn', type: 'button', onclick: () => { location.hash = '#/'; location.reload(); }}, t('sign_in'))));
+  }
+  // réglages de la sauvegarde planifiée (page et étape de l'assistant)
+  function scheduleForm(st, wizard, after) {
+    const s = st || {};
+    const dest = destFields(s.destination, s.password_set);
+    const day = sel('jour', WEEKDAYS.map((k, i) => [i, t(k)]), s.jour || 0);
+    const dayF = field(t('ab_day'), day);
+    const freq = sel('frequence', [['quotidienne', t('ab_daily')], ['hebdomadaire', t('ab_weekly')]], s.frequence || 'quotidienne');
+    freq.onchange = () => { dayF.hidden = freq.value !== 'hebdomadaire'; };
+    dayF.hidden = freq.value !== 'hebdomadaire';
+    const f = h('form', {},
+      wizard ? '' : h('label', {class: 'check'}, h('input', {type: 'checkbox', name: 'actif', checked: !!s.actif}), t('ab_enable')),
+      h('div', {class: 'grid3'}, field(t('ab_frequency'), freq), field(t('ab_time'), inp('heure', s.heure || '02:00', {type: 'time', required: true})), dayF,
+        field(t('ab_retention'), inp('retention', s.retention || 14, {type: 'number', min: 1, max: 365}))),
+      h('h3', {text: t('ab_destination')}), dest,
+      h('h3', {text: t('ab_passphrase')}), h('p', {class: 'muted small', text: t('ab_passphrase_help')}),
+      h('div', {class: 'grid3'}, field(t('ab_passphrase'), inp('passphrase', '', {type: 'password', minlength: 12, autocomplete: 'new-password', placeholder: s.passphrase_set ? t('ab_unchanged') : ''})),
+        field(t('ab_passphrase_confirm'), inp('passphrase2', '', {type: 'password', minlength: 12, autocomplete: 'new-password'}))),
+      h('label', {class: 'check'}, h('input', {type: 'checkbox', name: 'cartouches', checked: !!(s.options && s.options.cartouches)}), t('ab_include_cartridges')),
+      h('p', {class: 'muted small', text: t('ab_include_cartridges_help')}),
+      h('div', {class: 'actions'},
+        wizard ? h('button', {class: 'btn secondary', type: 'button', onclick: () => after(false)}, t('ab_later')) : '',
+        h('button', {class: 'btn secondary', type: 'button', onclick: async () => {
+          try { const dv = dest.value(); const r = await api('POST', '/api/v1/appbackup/test', {destination: dv.destination, password: dv.password || null}); toast(t('ab_test_ok', {dest: r.destination})); } catch (x) { toast(x.message, true); }
+        }}, t('ab_test')),
+        h('button', {class: 'btn', type: 'submit'}, t('save'))));
+    f.onsubmit = async e => {
+      e.preventDefault();
+      const v = form(f), dv = dest.value();
+      if (v.passphrase !== v.passphrase2) { toast(t('ab_passphrase_differ'), true); return; }
+      const body = {actif: wizard ? true : v.actif, frequence: v.frequence, heure: v.heure, jour: Number(v.jour), retention: v.retention,
+        destination: dv.destination, options: {cartouches: v.cartouches}, password: dv.password || null, passphrase: v.passphrase || null};
+      try { await api('PUT', '/api/v1/appbackup/settings', body); toast(t('saved')); after(true); } catch (x) { toast(x.message, true); }
+    };
+    return f;
+  }
+  async function appbackupPage(soft) {
+    const d = await api('GET', '/api/v1/appbackup');
+    const s = d.state;
+    const now = h('form', {},
+      d.settings.passphrase_set ? '' : field(t('ab_passphrase'), inp('passphrase', '', {type: 'password', minlength: 12, required: true, autocomplete: 'new-password'})),
+      h('label', {class: 'check'}, h('input', {type: 'checkbox', name: 'send', checked: !!d.settings.destination.hote, disabled: !d.settings.destination.hote}), t('ab_send')),
+      h('label', {class: 'check'}, h('input', {type: 'checkbox', name: 'cartridges', checked: !!d.settings.options.cartouches}), t('ab_include_cartridges')),
+      h('div', {class: 'actions'}, h('button', {class: 'btn', type: 'submit', disabled: s.running}, t('ab_run_now'))));
+    now.onsubmit = async e => {
+      e.preventDefault();
+      const v = form(now);
+      try { await api('POST', '/api/v1/appbackup/run', {passphrase: v.passphrase || null, send: v.send, cartridges: v.cartridges}); toast(t('ab_started')); route(); } catch (x) { toast(x.message, true); }
+    };
+    const tb = h('table', {}, h('tr', {}, ...['ab_file', 'date', 'hostname', 'version', 'ab_size', 'ab_actions'].map(k => h('th', {text: t(k)}))));
+    d.local.forEach(f => tb.append(h('tr', {},
+      h('td', {class: 'mono', text: f.nom}), h('td', {text: f.created ? new Date(f.created).toLocaleString(K.lang()) : '—'}), h('td', {text: f.host || '—'}),
+      h('td', {text: f.version || '—'}), h('td', {text: bytes(f.taille)}),
+      h('td', {class: 'nowrap'}, h('a', {class: 'link', href: '/api/v1/appbackup/files/' + encodeURIComponent(f.nom), download: f.nom}, t('download')), ' · ',
+        h('button', {class: 'link', onclick: () => restoreDialog({local: true, name: f.nom})}, t('ab_restore')), ' · ',
+        h('button', {class: 'link danger', onclick: async () => { try { await api('DELETE', '/api/v1/appbackup/files/' + encodeURIComponent(f.nom)); toast(t('deleted')); route(); } catch (x) { toast(x.message, true); } }}, t('delete'))))));
+    const remote = h('div', {});
+    const showRemote = async () => {
+      try {
+        const r = await api('GET', '/api/v1/appbackup/destination');
+        const rt = h('table', {}, h('tr', {}, h('th', {text: t('ab_file')}), h('th', {text: t('ab_size')}), h('th', {text: t('ab_actions')})));
+        r.files.slice().reverse().forEach(f => rt.append(h('tr', {}, h('td', {class: 'mono', text: f.nom}), h('td', {text: bytes(f.taille)}),
+          h('td', {}, h('button', {class: 'link', onclick: () => restoreRemote(f.nom)}, t('ab_restore'))))));
+        remote.innerHTML = '';
+        remote.append(h('p', {class: 'mono small', text: r.destination}), r.files.length ? rt : h('p', {class: 'muted', text: t('ab_no_file')}));
+      } catch (x) { toast(x.message, true); }
+    };
+    function restoreRemote(name) {
+      const pass = inp('passphrase', '', {type: 'password', required: true, autocomplete: 'off'});
+      askTotp(t('ab_restore') + ' ' + name, h('div', {}, h('p', {class: 'warnbox', text: t('ab_restore_warning')}), field(t('ab_passphrase'), pass),
+        h('label', {class: 'check'}, h('input', {type: 'checkbox', name: 'network'}), t('ab_restore_network'))), async v => {
+        const r = await api('POST', '/api/v1/appbackup/restore', Object.assign(reauth(v), {source: 'destination', name, passphrase: v.passphrase, network: v.network}));
+        modal(restoredInfo(r));
+      });
+    }
+    function restoreDialog(o) {
+      const close = modal(h('div', {}, h('h2', {text: t('ab_restore')}),
+        restorePanel(Object.assign({}, o, {done: r => { close(); modal(restoredInfo(r)); }})),
+        h('div', {class: 'actions'}, h('button', {class: 'btn secondary', type: 'button', onclick: () => close()}, t('cancel')))));
+    }
+    page(t('nav_appbackup'), null,
+      h('div', {class: 'card wide'}, h('p', {text: t('ab_help')}), h('p', {class: 'muted small'}, t('ab_help_config') + ' ', h('a', {href: '#/config', text: t('configuration')}))),
+      card(t('ab_status'), abState(s)),
+      card(t('ab_run_now'), now),
+      wide(t('ab_scheduled'), scheduleForm(d.settings, false, () => route())),
+      h('div', {class: 'card wide'}, h('div', {class: 'bar'}, h('h2', {text: t('ab_local_files')}), h('span', {class: 'spacer'}),
+        h('button', {class: 'btn secondary', onclick: () => restoreDialog({})}, t('ab_restore_other'))),
+        d.local.length ? tb : h('p', {class: 'muted', text: t('ab_no_file')})),
+      d.settings.destination.hote ? h('div', {class: 'card wide'}, h('div', {class: 'bar'}, h('h2', {text: t('ab_remote_files')}), h('span', {class: 'spacer'}),
+        h('button', {class: 'btn secondary', onclick: showRemote}, t('ab_list_files'))), remote) : '');
+    if (s.running) timer = setTimeout(() => route(true), 3000);
+  }
+
   // ------------------------------------------------------------------ Administration
   const split = x => (x || '').split(/[\s,]+/).filter(Boolean);
   const lines = x => (x || '').split('\n').map(l => l.trim()).filter(Boolean);
@@ -1164,7 +1430,8 @@
         h('dt', {text: t('source')}), h('dd', {}, h('a', {href: a.source_url}, t('source_download')), ' ',
           h('span', {class: 'muted', text: t('source_note')})),
         h('dt', {text: t('repository')}), h('dd', {}, h('a', {href: a.repository_url, target: '_blank', rel: 'noopener'}, a.repository_url)),
-        h('dt', {text: t('engine')}), h('dd', {text: t('engine_value')})),
+        h('dt', {text: t('engine')}), h('dd', {text: t('engine_value')}),
+        h('dt', {text: t('trademarks')}), h('dd', {class: 'muted', text: t('trademarks_value')})),
       h('blockquote', {class: 'about-slogan'}, h('p', {text: t('slogan_1')}), h('p', {class: 'about-slogan-2', text: t('slogan_2')})),
       me ? h('div', {class: 'actions left'}, h('button', {class: 'btn secondary', type: 'button', onclick: async () => {
         try { const r = await api('POST', '/api/v1/updates/check'); toast(r.available ? t('update_available', {v: r.latest}) : t('up_to_date') + (r.latest ? ' (' + r.latest + ')' : '')); } catch (x) { toast(x.message, true); }
@@ -1172,39 +1439,22 @@
       h('p', {class: 'warnbox', text: t('airgap_warning')}))));
   }
 
-  // Ports : flux réseau (kassette/ports.py), schémas de déploiement générés, règles de pare-feu
-  async function portsPage() {
-    const p = await api('GET', '/api/ports');
-    const i = K.lang() === 'fr' ? 1 : 0;
+  // Ports : section commune (ports-view.js) ; données générées par tools/docs/schema-ports.py (ports-data.js, ports.css)
+  function portsPage() {
     main.innerHTML = '';
-    const tb = h('table', {class: 'ports'}, h('tr', {}, ...['src_col', 'destination', 'port', 'protocol', 'direction', 'service',
-      'required', 'encrypted', 'where_change'].map(k => h('th', {text: t(k)}))));
-    p.flows.forEach(f => tb.append(h('tr', {},
-      h('td', {text: f.src[i]}), h('td', {text: f.dst[i]}), h('td', {class: 'mono', text: f.port}),
-      h('td', {}, h('span', {class: 'proto ' + (f.proto === 'TCP' ? 'tcp' : 'udp'), text: f.proto})),
-      h('td', {text: t(f.dir === 'in' ? 'dir_in' : 'dir_out')}), h('td', {text: f.service[i]}),
-      h('td', {text: t(f.required ? 'yes' : 'optional')}), h('td', {text: t(f.encrypted ? 'yes' : 'no')}), h('td', {text: f.change[i]}))));
-    const schemas = Object.values(K.PORT_SCHEMAS).map(s => {
-      const box = h('div', {class: 'schema'});
-      const doc = new DOMParser().parseFromString(s.svg, 'image/svg+xml');
-      box.appendChild(document.importNode(doc.documentElement, true));
-      box.querySelectorAll('[data-' + K.lang() + ']').forEach(e => { e.textContent = e.getAttribute('data-' + K.lang()); });
-      return h('div', {class: 'card wide'}, h('h2', {text: K.lang() === 'fr' ? s.fr : s.en}), box);
-    });
-    main.append(h('h1', {text: t('ports')}), h('div', {class: 'cards'},
-      h('div', {class: 'card wide'}, h('h2', {text: t('ports_title')}), h('p', {class: 'muted', text: t('ports_help')}), tb,
-        h('ul', {}, ...p.notes.map(n => h('li', {text: n[i]})))),
-      ...schemas,
-      h('div', {class: 'card wide'}, h('h2', {text: t('firewall_rules')}),
-        h('h3', {text: t('fw_appliance')}), h('pre', {class: 'mono', text: p.appliance_nft}),
-        h('h3', {text: t('fw_zones')}), h('pre', {class: 'mono', text: p.zones_nft}),
-        h('h3', {text: t('fw_windows')}), h('pre', {class: 'mono', text: p.windows}))));
+    const box = h('div', {class: 'ports-view'});
+    const draw = () => window.PortsView.render(box, window.PORTS_DATA, K.lang(), window.KTheme.get());
+    main.append(h('h1', {text: t('ports')}), h('div', {class: 'cards'}, h('div', {class: 'card wide'}, box)));
+    draw();
+    // thème changé depuis le menu : redessiner tant que la page est affichée
+    const obs = new MutationObserver(() => { if (box.isConnected) draw(); else obs.disconnect(); });
+    obs.observe(document.documentElement, {attributes: true, attributeFilter: ['data-theme']});
   }
 
   // ------------------------------------------------------------------ routage
   const PAGES = {'#/libraries': [libraries, 'reader'], '#/journal': [journal, 'reader'], '#/access': [accessPage, 'admin'],
     '#/settings': [settingsPage, 'admin'], '#/system': [systemPage, 'reader'], '#/updates': [updatesPage, 'reader'],
-    '#/config': [configPage, 'admin'], '#/alerts': [alertsPage, 'admin'], '#/logs': [logsPage, 'admin'],
+    '#/config': [configPage, 'admin'], '#/appbackup': [appbackupPage, 'admin'], '#/alerts': [alertsPage, 'admin'], '#/logs': [logsPage, 'admin'],
     '#/audit': [auditPage, 'reader'], '#/ports': [portsPage, 'reader']};
   async function route(soft) {
     clearTimeout(timer);

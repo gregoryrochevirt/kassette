@@ -6,7 +6,7 @@ Section: admin
 Priority: optional
 Depends: python3 (>= 3.13), python3-fastapi, python3-uvicorn, python3-pydantic (>= 2), python3-yaml, python3-cryptography,
  python3-qrcode, python3-ldap3, python3-jwt, rsyslog, rsyslog-gnutls, mhvtl (>= 1.8.0), mhvtl-tcmu (>= 1.8.0), nftables, mtx, mt-st, sg3-utils, lsscsi, openssl, chrony,
- ifupdown, iproute2, systemd, openssh-server, sudo
+ ifupdown, iproute2, systemd, openssh-server, sudo, smbclient, libnfs14, sshpass, openssh-client, python3-zstandard, zstd
 Recommends: open-vm-tools, targetcli-fb
 Conflicts: unattended-upgrades
 Description: kassette - virtual LTO tape library appliance

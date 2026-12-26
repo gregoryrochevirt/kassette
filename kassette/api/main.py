@@ -18,7 +18,8 @@ from pydantic import BaseModel, Field
 from .. import __version__, configfile, crypto, messages, mhvtl
 from ..model import (BARCODE_RE, IQN_RE, NAME_RE, SUFFIX, USER_RE, Cartridge, Config, Initiator, Library, Secrets,
                      cartridge_range, json_schema)
-from . import agent, auth, store
+from .. import appbackup as ab
+from . import agent, appbackup_routes, appbackup_svc, auth, store
 
 STATIC = os.path.join(os.path.dirname(__file__), 'static')
 app = FastAPI(title='kassette', version=__version__, docs_url=None, redoc_url=None, openapi_url='/api/openapi.json')
@@ -35,6 +36,12 @@ def _err(req: Request, detail, status: int, headers=None):
 @app.exception_handler(agent.AgentError)
 async def _agent_err(req, exc):
     return _err(req, str(exc), 409)
+
+
+@app.exception_handler(ab.ErreurSauvegarde)
+async def _appbackup_err(req, exc):
+    status = {'destination': 502, 'outil': 500, 'phrase': 403}.get(exc.code, 422)
+    return JSONResponse({'detail': exc.message(messages.lang_of(req.headers)), 'code': exc.code}, status_code=status)
 
 
 @app.exception_handler(configfile.ConfigFileError)
@@ -200,7 +207,7 @@ def totp_offer(username: str) -> dict:
     return {'secret': secret, 'uri': uri, 'qr': svg, 'qr_svg': svg, 'totp_secret': secret, 'otpauth': uri}
 
 
-SETUP_STEPS = ['code', 'account', 'totp', 'machine', 'access', 'done']
+SETUP_STEPS = ['code', 'account', 'totp', 'machine', 'access', 'backup', 'done']
 
 
 def _steps(mode: str, totp: bool) -> list[str]:
@@ -617,7 +624,7 @@ def status(request: Request, user: auth.User = Depends(auth.need('reader'))):
     return loc_errors({'system': info, 'disk': st['disk'], 'units': st['units'], 'libraries': libs,
                        'mhvtl_version': st['mhvtl_version'], 'version': __version__, 'portal': portal_hint(cfg, info),
                        'base_name': mhvtl.base_name(cfg), 'iscsi': cfg.iscsi.model_dump(mode='json'),
-                       'fabrics_error': st['fabrics'].get('error')}, request)
+                       'fabrics_error': st['fabrics'].get('error'), 'appbackup': appbackup_svc.summary()}, request)
 
 
 def portal_hint(cfg: Config, info: dict) -> list[str]:
@@ -1549,18 +1556,9 @@ def source_archive(version: str):
                     headers={'Content-Disposition': f'attachment; filename="{root}.tar.gz"'})
 
 
-@app.get('/api/ports')
-def ports_list(user: auth.User = Depends(auth.need('reader'))):
-    """Flux réseau de l'appliance (source unique kassette/ports.py) et règles de pare-feu prêtes à copier."""
-    from .. import ports
-    nft = ''
-    for p in ('/usr/share/kassette/kassette.nft',
-              os.path.join(os.path.dirname(__file__), '..', '..', 'packaging', 'debian', 'kassette.nft')):
-        if os.path.exists(p):
-            nft = open(p, encoding='utf-8').read()
-            break
-    return {'flows': ports.FLOWS, 'notes': ports.NOTES, 'appliance_nft': nft,
-            'zones_nft': ports.nftables_rules(), 'windows': ports.windows_rules()}
+# ---------------------------------------------------------------- sauvegarde de l'application
+
+app.include_router(appbackup_routes.router)
 
 
 # ---------------------------------------------------------------- interface
@@ -1583,6 +1581,7 @@ def _startup():
     if os.environ.get('KASSETTE_SCHEDULER', '1') == '1':
         from . import alerts
         alerts.scheduler()
+        appbackup_svc.scheduler()
 
 
 def run():

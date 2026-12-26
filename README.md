@@ -26,8 +26,10 @@ Taken from a demo instance with sample data (light and dark themes, English and 
 | **Updates** (French UI): GitHub or GitLab release, HTTP(S) source or uploaded package, SHA-256 checked. | **Audit log**: method and result of every action, filters, hash chain check. |
 | ![Ports](docs/screenshots/ports-dark-en.png) | ![About](docs/screenshots/about-light-fr.png) |
 | **Ports**: every network flow of the appliance, for the firewalls. | **About** (French UI): version, authors, licence, source code and engine. |
+| ![Application backup](docs/screenshots/appbackup-dark-en.png) | ![Application backup, French](docs/screenshots/appbackup-light-fr.png) |
+| **Application backup**: scheduled encrypted backup of the whole appliance state to SMB, NFS or SFTP, restore. | **Application backup** (French UI): status, destination, files on the appliance. |
 
-## Features (version 0.2)
+## Features (version 0.3)
 
 - Debian 13 appliance delivered as an OVA (VMware vSphere); a second virtual disk, if present, is formatted on first
   boot and holds the cartridges.
@@ -61,6 +63,36 @@ Taken from a demo instance with sample data (light and dark themes, English and 
   per section; read on first boot (OVF property / guestinfo); secrets left out or encrypted with a passphrase
   (scrypt + AES-256-GCM).
 - Tamper-evident audit log (SHA-256 hash chain, also sent to syslog).
+
+## Application backup
+
+The **application backup** (`.kbak` file) is not the configuration file. The configuration file (`kassette-config`)
+describes an installation (the chosen settings) to reproduce or document it. The backup file puts the appliance back
+**exactly** in its state: complete configuration with the real cartridge positions (slots, drives, import/export
+station), barcodes and serial numbers, iSCSI targets (IQN, ACL, CHAP secrets) and the mhVTL files, local accounts,
+TOTP secrets, API tokens, session signing key, HTTPS certificate and key, hash-chained audit log, alert and update
+state, backup history and the scheduled backup settings. The data written on the virtual cartridges is left out by
+default (large, and protected by the backup software itself); the option **Include the cartridge data** adds it.
+
+- Format shared by the appliances of the project: readable header (application, version, date, host, SHA-256), tar +
+  zstd archive encrypted with AES-256-GCM, key derived from a passphrase (scrypt N=2^15, r=8, p=1, at least 12
+  characters), `manifest.json` with the SHA-256 of every item. Name:
+  `kassette-<host>-<YYYYMMDD-HHMMSS>-v<version>.kbak`.
+- **Administration > Application backup**: back up now (download from the browser), scheduled backup (daily at 02:00
+  by default, or weekly; retention of N files, 14 by default) to an **SMB 2/3** share, an **NFS v3** export (no mount,
+  libnfs) or an **SFTP** server, **Test the destination** button. The destination password and the passphrase are
+  kept in a file readable by the kassette service only and are never shown again. Last success and last failure on
+  the dashboard; a failure is written to the audit log and syslog and raises an alert (e-mail when alerts are set).
+- **Restore** from the same page (TOTP code, or password when two-factor authentication is off) or from the **first
+  start wizard** of a new appliance (**Restore a backup** on the first screen: enrolment code from the console or
+  OVF account, then a file from the computer or from a share, passphrase, preview). Checks: same application, version
+  not newer than the installed one, passphrase, integrity. The current state is backed up first, automatically.
+  After the restore the initiators see the same libraries: same IQN, serial numbers, barcodes and CHAP secrets. The
+  appliance keeps its own network address unless **Also take the network address of the backup** is checked.
+- REST API under `/api/v1/appbackup` (administrator role); wizard: `/api/v1/setup/restore/…`.
+- Outbound flows: 445/TCP (SMB), 111/TCP + mountd + 2049/TCP (NFS v3), 22/TCP (SFTP).
+
+Details (French): [`docs/guide.md`](docs/guide.md), section 7.5 bis.
 
 ## Architecture
 
@@ -144,12 +176,14 @@ Details (French): [`docs/guide.md`](docs/guide.md), sections 1, 2 and 7 (adminis
 
 ## Network ports
 
-Every flow of the appliance (port, TCP/UDP, direction, encryption, where to change it), the deployment diagrams and
-ready-to-copy firewall rules are on the **Ports** page of the web interface and in [`docs/ports.md`](docs/ports.md)
-(French) / [`docs/kassette-ports.html`](docs/kassette-ports.html) (standalone, English and French). Inbound:
+The **Ports** page of the web interface shows one diagram per way of deploying (single network, firewall in front of
+administration, optional external services), each flow drawn as an arrow labelled port/protocol, and a three-column
+table (Source → Destination | Port | Protocol) with a **Copy** button; the same content is in
+[`docs/ports.en.md`](docs/ports.en.md) / [`docs/ports.md`](docs/ports.md) (French) and the standalone
+[`docs/ports.html`](docs/ports.html), generated from the single source `tools/docs/ports_data.py`. Inbound:
 443/TCP (web interface), 3260/TCP (iSCSI), 22/TCP (maintenance SSH, keys only, optional). Outbound: DNS 53,
 NTP 123/UDP, DHCP; depending on the settings: HTTPS 443 (Keycloak, updates, Microsoft tokens), LDAPS 636, SMTP
-25/465/587, syslog 514/6514.
+25/465/587, syslog 514/6514, application backup (SMB 445, NFS 111 / mountd / 2049, SFTP 22).
 
 ## Authors
 

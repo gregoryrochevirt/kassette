@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Contrôle des schémas générés (docs/kassette-schemas.html et docs/kassette-ports.html), rendus dans un vrai navigateur, en français et en
+"""Contrôle des schémas générés (docs/kassette-schemas.html ; la page Ports, docs/ports.html, est contrôlée par
+tools/docs/test_ports_schemas.py), rendus dans un vrai navigateur, en français et en
 anglais, clair et sombre :
 
 - chaque texte tient dans la plus petite boîte (rect) qui contient son point d'ancrage ;
@@ -17,7 +18,7 @@ import sys
 from playwright.sync_api import sync_playwright
 
 RACINE = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
-PAGES = ['file://' + os.path.join(RACINE, 'docs', n) for n in ('kassette-schemas.html', 'kassette-ports.html')]
+PAGES = ['file://' + os.path.join(RACINE, 'docs', n) for n in ('kassette-schemas.html',)]
 
 JS = r"""
 () => {

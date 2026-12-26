@@ -1,4 +1,4 @@
-# Guide de kassette 0.2
+# Guide de kassette 0.3
 
 kassette est une bandothèque virtuelle LTO livrée en appliance (OVA Debian 13). Chaque bibliothèque est une cible
 iSCSI : un changeur (LUN 0) et ses lecteurs (LUN 1 à n), réservés aux initiateurs déclarés, avec CHAP. Le moteur SCSI
@@ -71,8 +71,11 @@ Ouvrir `https://<adresse>/` (certificat autosigné généré au premier démarra
 empreinte à celle de la console). Tant que l'assistant n'est pas fini, la page affiche la carte **Premier démarrage** :
 frise des étapes à gauche (numéro, coche verte une fois l'étape passée), sélecteurs de langue (FR / EN) et de thème
 (Automatique / Clair / Sombre) dans l'en-tête de la carte. Étapes : **Code d'enrôlement → Compte administrateur →
-Double authentification → Machine → Accès centralisé → Terminé** ; seules les étapes utiles au déploiement sont
-affichées, numérotées à la suite.
+Double authentification → Machine → Accès centralisé → Sauvegarde planifiée → Terminé** ; seules les étapes utiles
+au déploiement sont affichées, numérotées à la suite.
+
+**Restaurer une sauvegarde** (remplacement d'une appliance) : le bouton est proposé dès le premier écran (code
+d'enrôlement, ou identifiant et mot de passe de l'OVF) et, compte déjà ouvert, à l'étape **Machine**. Voir § 7.5 bis.
 
 **Mot de passe fourni dans l'OVF, double authentification décochée** (cas par défaut) : se connecter avec
 l'identifiant et le mot de passe ; l'assistant reprend à l'étape **Machine**.
@@ -94,6 +97,8 @@ création du compte et retiré de la bannière.
   **Enregistrer**.
 - **Accès centralisé** (facultatif) : Keycloak (OIDC) et Active Directory (LDAPS), mêmes formulaires que la page
   Accès & sécurité (§ 7.1) ; **Passer** ou **Continuer**.
+- **Sauvegarde planifiée** (facultatif) : destination (SMB, NFS ou SFTP), phrase de passe, quotidienne à 02:00 par
+  défaut (heure, fréquence et rétention modifiables) ; **Tester la destination**, **Enregistrer** ou **Plus tard**.
 - **Terminé** : récapitulatif (compte, double authentification, adresse, méthodes de connexion), puis le tableau de
   bord. Mot de passe venu de l'OVF : une fenêtre propose alors de le changer (« Plus tard » la ferme pour de bon).
 
@@ -309,11 +314,78 @@ paquet, contrôle son empreinte SHA-256 (refus sans empreinte), puis l'installe 
 
 Export / import du fichier de configuration (§ 6).
 
+### 7.5 bis Sauvegarde de l'application
+
+**Fichier de sauvegarde ≠ fichier de configuration.** Le fichier de configuration (§ 6) décrit une installation
+(réglages choisis) pour la reproduire ou la documenter ; il ne porte ni historique, ni jetons, ni certificat, ni
+journal d'audit. Le fichier de sauvegarde (`.kbak`) remet l'appliance **exactement** dans son état.
+
+Contenu d'un fichier `kassette-<hôte>-<AAAAMMJJ-HHMMSS>-v<version>.kbak` :
+
+| Élément | Détail |
+|---|---|
+| Configuration complète | bibliothèques, lecteurs, cartouches et codes-barres, emplacements recalés sur l'inventaire réel (porte d'import / export, lecteurs), numéros de série, initiateurs, export iSCSI (nom de base, portails, réseaux), système, réseau, accès, alertes, syslog, source des mises à jour |
+| Secrets | TOTP des comptes, secrets CHAP, mot de passe AD, mot de passe SMTP, jeton OAuth 2.0, clé de signature des sessions |
+| Comptes et jetons | comptes locaux, jetons d'API, état de l'assistant |
+| Certificat HTTPS | certificat et clé |
+| Historique | journal d'audit chaîné, état des alertes et des mises à jour, résultats des sauvegardes |
+| Réglages de la sauvegarde | destination, planification, mot de passe de la destination, phrase de passe |
+| mhVTL | `device.conf`, `library_contents.*`, `fabrics.conf` (cibles LIO, IQN, ACL, CHAP), `mhvtl.conf` : copie de contrôle, régénérée à la restauration |
+| Données des cartouches | **exclues par défaut** (volumineuses, protégées par le logiciel de sauvegarde) ; option « Inclure les données des cartouches » |
+
+Le journal des commandes SCSI est le journal système (journald) : il n'est pas dans le fichier.
+
+Format commun des applis (norme du projet) : en-tête lisible (appli, version, date, hôte, empreinte), archive
+tar + zstd chiffrée AES-256-GCM, clé scrypt (N=2^15, r=8, p=1) tirée d'une phrase de passe de 12 caractères au
+moins, `manifest.json` et SHA-256 de chaque élément.
+
+**Administration › Sauvegarde de l'application** :
+
+- **État** : planification, prochaine exécution, dernière réussite, dernier échec (aussi au tableau de bord).
+- **Sauvegarder maintenant** : fichier créé sur l'appliance (téléchargeable), envoyé aussi à la destination si
+  coché.
+- **Sauvegarde planifiée** : quotidienne (02:00 par défaut) ou hebdomadaire, rétention N fichiers (14 par défaut) sur
+  la destination et sur l'appliance. Destinations : **SMB 2/3** (partage, dossier, compte, domaine facultatif),
+  **NFS v3** (export, dossier ; sans montage), **SFTP** (port, compte, mot de passe). **Tester la destination** écrit,
+  relit, liste puis efface un petit fichier. Le mot de passe de la destination et la phrase de passe sont gardés dans
+  un fichier lisible du seul service kassette (`appbackup-secrets.json`, mode 0600, comme `secrets.json`) et ne sont
+  jamais réaffichés. Une exécution manquée pendant un arrêt est faite une fois au redémarrage, sans rattrapage
+  multiple.
+- **Échec** : noté dans l'état, au journal d'audit (`appbackup.run.failed`), dans syslog (erreur) et remonté comme
+  problème : courriel si les alertes sont réglées (§ 7.6), syslog distant s'il est réglé (§ 7.7).
+- **Fichiers** : télécharger, restaurer, supprimer ; **Restaurer un fichier** envoyé depuis le poste ou pris sur un
+  partage ; **Fichiers sur la destination** : liste et restauration.
+
+**Restauration** : contrôle de l'appli, de la version (une sauvegarde d'une version plus récente est refusée : mettre
+l'appliance à jour d'abord ; une version antérieure est relue par le modèle de la version installée), de la phrase de
+passe et de l'intégrité ; **Aperçu** (hôte, version, date, bibliothèques, numéros de série) ; confirmation par le
+code TOTP (ou le mot de passe du compte sans double authentification). L'état courant est d'abord sauvegardé
+automatiquement (fichier `.kbak` sur l'appliance). Puis : services mhVTL arrêtés, état remis, cartouches recréées
+(vierges, mêmes codes-barres, ou avec leurs données si le fichier les contient), bibliothèques et export iSCSI
+redémarrés. Les initiateurs retrouvent les mêmes cibles : mêmes IQN (nom d'hôte de la sauvegarde), mêmes numéros de
+série, codes-barres et secrets CHAP. Case **Reprendre aussi l'adresse réseau de la sauvegarde** : décochée, l'appliance
+garde son adresse ; cochée, elle prend celle de l'appliance sauvegardée (éteindre celle-ci d'abord). Le certificat
+restauré redémarre l'interface ; se reconnecter avec un compte de la sauvegarde.
+
+**Depuis l'assistant** (appliance neuve) : **Restaurer une sauvegarde** sur le premier écran ; code d'enrôlement de la
+console (ou compte de l'OVF), puis fichier du poste ou d'un partage (SMB, NFS, SFTP : **Lister les fichiers**), phrase
+de passe, **Aperçu**, **Restaurer**.
+
+API : `GET /api/v1/appbackup`, `GET|PUT /api/v1/appbackup/settings`, `POST /api/v1/appbackup/test`,
+`GET|POST /api/v1/appbackup/destination`, `POST /api/v1/appbackup/run` (`{passphrase?, send, cartridges?, wait}`),
+`GET|DELETE /api/v1/appbackup/files/<nom>`, `POST /api/v1/appbackup/upload?name=`, `POST /api/v1/appbackup/preview`,
+`POST /api/v1/appbackup/restore` (`{source: local|destination, name, passphrase, network, totp|password}`) ;
+assistant : `POST /api/v1/setup/restore/session|upload|destination|preview|apply`. Rôle administrateur ; chaque
+action au journal d'audit.
+
+Flux réseau sortants : 445/TCP (SMB), 111/TCP puis le port mountd du serveur puis 2049/TCP (NFS v3), 22/TCP (SFTP)
+— page Ports.
+
 ### 7.6 Alertes
 
 Courriel quand un problème apparaît et quand il est résolu (contrôle chaque minute), rapport quotidien ou
 hebdomadaire. Problèmes surveillés : démons mhVTL arrêtés, export iSCSI en erreur, moteur injoignable, disque des
-cartouches à moins de 10 % libres, chaîne d'audit rompue, certificat expirant dans moins de 30 jours, mise à jour
+cartouches à moins de 10 % libres, chaîne d'audit rompue, dernière sauvegarde de l'application en échec, certificat expirant dans moins de 30 jours, mise à jour
 disponible (dernier contrôle). Services d'envoi : relais SMTP (aucune authentification ou mot de passe), Gmail (mot de
 passe d'application), Microsoft 365 et Outlook.com (mot de passe ou OAuth 2.0 : **Autoriser le compte** ouvre le flux
 « code d'appareil » de Microsoft, le jeton de renouvellement est gardé chiffré dans `secrets.json`). Sécurité :
@@ -368,12 +440,13 @@ qu'aucun compte n'existe), `sudo kassette-ctl version`, `sudo kassette-ctl statu
 
 ## 7bis. Ports et À propos
 
-La page **Ports** liste tous les flux réseau de l'appliance (source → destination, port, TCP/UDP, sens, service,
-obligatoire ou non, chiffré ou non, où le changer), trois schémas de déploiement (même réseau ; réseau de sauvegarde
-iSCSI dédié ; pare-feu entre zone d'administration et zone de sauvegarde) et des règles de pare-feu prêtes à copier
-(nftables de l'appliance, nftables entre zones, pare-feu Windows du serveur Veeam). Le même contenu est dans
-[`ports.md`](ports.md) et dans la page autonome [`kassette-ports.html`](kassette-ports.html), générés par
-`tools/docs/ports.py` depuis `kassette/ports.py`.
+La page **Ports** (section commune aux applis du projet) montre un schéma par façon de déployer — réseau unique ;
+pare-feu devant l'administration (l'iSCSI reste dans la zone de sauvegarde) ; services externes facultatifs —, chaque
+flux étant une flèche étiquetée « port/protocole » partant de qui ouvre la connexion (TCP trait plein, UDP tireté,
+pastille en tirets : facultatif), puis le tableau Source → Destination | Port | Protocole avec un bouton **Copier**.
+Le même contenu est dans [`ports.md`](ports.md) (anglais : [`ports.en.md`](ports.en.md)) et la page autonome
+[`ports.html`](ports.html), générés par `tools/docs/schema-ports.py` depuis la source unique
+`tools/docs/ports_data.py`. Le pare-feu nftables livré n'ouvre que les ports d'entrée ci-dessous.
 
 En entrée : 443/TCP (interface, TLS), 3260/TCP (iSCSI, CHAP, données non chiffrées), 22/TCP (SSH de maintenance,
 clés seulement, facultatif). En sortie : DNS 53/UDP+TCP, NTP 123/UDP, DHCP 68→67/UDP et DHCPv6 546→547/UDP en mode
@@ -512,7 +585,7 @@ Correspondances : bibliothèque d'identifiant `10` → changeur mhVTL `10`, lect
 comptes : dernière connexion), `tokens.json` (empreintes des jetons), `alerts-state.json`, `updates-state.json`,
 `audit.jsonl`, `tls/`.
 
-## 10. Limites de la version 0.2
+## 10. Limites de la version 0.3
 
 - Profils de changeur : IBM 03584L32 et générique ; lecteurs IBM seulement (profils HPE et STK : phase 2).
 - Pas de coffre virtuel, de statistiques, d'injection de pannes, de délais mécaniques ni de LTFS (phases 2 à 4).
@@ -523,6 +596,8 @@ comptes : dernière connexion), `tokens.json` (empreintes des jetons), `alerts-s
 - Les messages communs des appliances (connexion, enrôlement, compte) sont traduits par l'interface à partir de leur
   clé ; les autres messages de l'API (bibliothèques, cartouches, réseau) restent écrits en anglais dans le code et
   traduits en français par l'API (`kassette/messages.py`).
+- Sauvegarde de l'application : sans les données des cartouches (défaut), les cartouches sont recréées vierges ; la
+  copie des données à chaud n'est cohérente que si aucun logiciel n'écrit sur les lecteurs pendant la sauvegarde.
 - Une bibliothèque redémarre quand sa forme change ou quand des cartouches sont ajoutées hors porte (la création d'une
   autre bibliothèque ne la redémarre pas).
 

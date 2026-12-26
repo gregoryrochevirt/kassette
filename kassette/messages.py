@@ -62,6 +62,12 @@ MSG: dict[str, tuple[str, str]] = {
     'maj.aucune': ('Aucune mise à jour disponible.', 'No update available.'),
     'maj.empreinte': ('Empreinte SHA-256 du paquet absente ou fausse : installation refusée.',
                       'SHA-256 checksum of the package missing or wrong: installation refused.'),
+    'sauvegarde.phrase_absente': ('Phrase de passe des sauvegardes à saisir (12 caractères au moins).',
+                                  'Enter the backup passphrase (at least 12 characters).'),
+    'sauvegarde.en_cours': ('Une sauvegarde ou une restauration est déjà en cours.',
+                            'A backup or a restore is already running.'),
+    'sauvegarde.destination_absente': ('Aucune destination de sauvegarde réglée.', 'No backup destination set.'),
+    'sauvegarde.introuvable': ('Fichier de sauvegarde introuvable.', 'Backup file not found.'),
     'maj.fichier': ('Fichier attendu : kassette_<version>_all.deb.', 'Expected file: kassette_<version>_all.deb.'),
 }
 
@@ -142,6 +148,7 @@ FR: list[tuple[str, str]] = [
     (r'invalid cartridge type', 'type de cartouche invalide'),
     (r'library still configured: (.+)', 'bibliothèque encore configurée : {0}'),
     (r'identifier out of bounds', 'identifiant hors limites'),
+    (r'invalid work folder', 'dossier de travail invalide'),
     (r'changer not found on the local loopback \(library stopped\?\)', 'changeur absent du bouclage local (bibliothèque arrêtée ?)'),
     # système, réseau
     (r'invalid NTP server: (.+)', 'serveur NTP invalide : {0}'),

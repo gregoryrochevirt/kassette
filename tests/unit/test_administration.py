@@ -50,7 +50,7 @@ def test_assistant_par_etapes(api):
     from kassette.api import store
     open(store.DIR + '/setup-code', 'w').write('AAAA-BBBB-CCCC-DDDD\n')
     s = api.get('/api/v1/setup/status').json()
-    assert s['needs_enrollment'] and s['steps'] == ['code', 'account', 'totp', 'machine', 'access', 'done']
+    assert s['needs_enrollment'] and s['steps'] == ['code', 'account', 'totp', 'machine', 'access', 'backup', 'done']
     assert api.post('/api/v1/setup/start', json={'code': 'FAUX-0000-0000-0000'}).json()['key'] == 'enrol.code_faux'
     sess = api.post('/api/v1/setup/start', json={'code': 'aaaa-bbbb-cccc-dddd'}).json()['session']
     assert api.post('/api/v1/setup/account', json={'session': 'x.y', 'username': 'adm-bandes', 'password': PW,
